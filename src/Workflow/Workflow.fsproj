@@ -15,6 +15,8 @@
     <Compile Include="Plan.fs" />
     <Compile Include="Check.fs" />
     <Compile Include="Doc.fs" />
+    <Compile Include="Ledger.fs" />
+    <Compile Include="Run.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../lib/fsharp-wasm-core/FSharp.Wasm.Edit/FSharp.Wasm.Edit.fsproj" />

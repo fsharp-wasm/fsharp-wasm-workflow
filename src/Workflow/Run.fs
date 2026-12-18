@@ -1,0 +1,113 @@
+namespace Workflow
+
+/// What a step did, as the host (the connectors, the code of a transform, a person's decision) says it: it produced a payload, it chose a way out, it failed for a reason that may pass, or it refused.
+type Outcome =
+    | Output of string
+    | Route of port: string * payload: string
+    | Again of reason: string
+    | Refused of reason: string
+
+/// What the engine records of a run, in order.
+type Event =
+    /// the step did its work, and the payload left it by this port ("" for a step with no output)
+    | Ran of step: int * port: string
+    /// a try failed for a reason that may pass: the next is after the delay
+    | Tried of step: int * attempt: int * delayMs: int * reason: string
+    /// the step refused the item, and it went out by the way for what is refused, to be kept
+    | Kept of step: int * port: string * reason: string
+    /// the step refused the item and has no way for it: the flow stops here
+    | Stopped of step: int * reason: string
+    /// an effect that had been done under this key: it is not done again, and the first answer goes on
+    | Repeated of step: int
+    /// the lease of the worker is older than one the sink has seen: it stops and nothing was written
+    | Fenced of step: int * highest: int64
+    /// nothing came to the step: a branch that was not taken, or a join that its branches did not reach
+    | Idle of step: int * reason: string
+
+type Run =
+    { Events: Event list
+      /// what each step put out, by step and port
+      Out: (int * string * string) list
+      Sink: Sink
+      /// the time the waiting between tries added up to, in milliseconds
+      WaitedMs: int
+      /// the run has ended before its end: a fence, or a refusal with no way out
+      Over: bool }
+
+/// The engine of one run of a flow: the steps in the order of the plan, each fed by what arrived at its inputs, with the rules the notes ask of every enterprise flow: a step is tried again a limited
+/// number of times; an item that is refused goes to the dead letters rather than being dropped; a step that acts outside does so once per key, and not at all for a worker whose lease was taken over.
+/// What the steps do is the host's: `behave` is called with the step, the number of the try and what arrived.  A pure function: the same flow, the same behaviour and the same sink give the same run.
+module Engine =
+
+    /// A fingerprint of an item's text (FNV-1a), which is its idempotency key: the same item is the same key in every replay.
+    let fingerprint (s: string) : int64 =
+        let mutable h = -3750763034362895579L
+        for c in s do
+            h <- (h ^^^ int64 c) * 1099511628211L
+        h
+
+    type Behaviour = Node -> int -> (string * string) list -> Outcome
+
+    let private emit (id: int) (port: string) (payload: string) (run: Run) : Run =
+        { run with Events = Ran(id, port) :: run.Events; Out = run.Out @ [ id, port, payload ] }
+
+    let private arrived (g: Graph) (run: Run) (id: int) : (string * string) list =
+        Graph.incoming g id
+        |> List.choose (fun e -> run.Out |> List.tryFind (fun (a, p, _) -> a = e.From && p = e.FromPort) |> Option.map (fun (_, _, v) -> e.ToPort, v))
+
+    /// Tries a step until it gives an outcome or its tries are used up (which is a refusal).
+    let rec private attempt (policy: Retry.Policy) (behave: Behaviour) (n: Node) (inputs: (string * string) list) (k: int) (run: Run) : Run * Outcome =
+        match behave n k inputs with
+        | Again why when k < policy.Attempts ->
+            let d = Retry.delay policy k
+            attempt policy behave n inputs (k + 1) { run with Events = Tried(n.Id, k, d, why) :: run.Events; WaitedMs = run.WaitedMs + d }
+        | Again why -> run, Refused(why + " (given up after " + string k + " tries)")
+        | other -> run, other
+
+    /// The way out for an item the step refused: the one for what is refused, or else the one for what failed.
+    let private way (s: Spec) (routes: Routing list) : Port option = routes |> List.tryPick (fun r -> s.Outputs |> List.tryFind (fun p -> p.Route = r))
+
+    let private step (policy: Retry.Policy) (behave: Behaviour) (lease: Lease) (flow: int) (epoch: int64) (g: Graph) (start: string) (run: Run) (n: Node) : Run =
+        match Graph.spec n with
+        | None -> { run with Events = Stopped(n.Id, "no such kind of step") :: run.Events; Over = true }
+        | Some s ->
+            let inputs = arrived g run n.Id
+            let trigger = Catalogue.isTrigger s
+            let quorum = if n.Kind = "join" then (match s.Params |> List.tryFind (fun p -> p.Key = "quorum") with Some p -> (let v = Graph.value n p in if Check.isCount v then int v else 1) | None -> 1) else 1
+            if not trigger && inputs.Length < quorum then
+                { run with Events = Idle(n.Id, (if inputs.IsEmpty then "nothing arrived" else string inputs.Length + " of " + string quorum + " branches arrived")) :: run.Events }
+            else
+                let onward = way s [ Onward ]
+                let finish (port: string) (payload: string) (run: Run) : Run =
+                    if not s.Effect then emit n.Id port payload run
+                    else
+                        let key = { Flow = flow; Step = n.Id; Epoch = epoch; Item = fingerprint (String.concat "|" (inputs |> List.map snd)) }
+                        match Sink.write lease key payload run.Sink with
+                        | Done, sink -> emit n.Id port payload { run with Sink = sink }
+                        | Already first, sink -> emit n.Id port first { run with Sink = sink; Events = Repeated n.Id :: run.Events }
+                        | Stale highest, _ -> { run with Events = Fenced(n.Id, highest) :: run.Events; Over = true }
+                let after, outcome =
+                    if trigger then run, Output start
+                    elif n.Kind = "join" then run, Output(String.concat "+" (inputs |> List.map snd))
+                    else attempt policy behave n inputs 1 run
+                match outcome with
+                | Output v -> finish (match onward with Some p -> p.Name | None -> "") v after
+                | Route(port, v) -> finish port v after
+                | Again why -> { after with Events = Stopped(n.Id, why) :: after.Events; Over = true }
+                | Refused why ->
+                    match way s [ Quarantined; Failed ] with
+                    | Some p -> emit n.Id p.Name why { after with Events = Kept(n.Id, p.Name, why) :: after.Events }
+                    | None -> { after with Events = Stopped(n.Id, why) :: after.Events; Over = true }
+
+    /// Runs the flow once: `start` is what the trigger puts out.  A flow with a loop does not run (the check says so before it is published): it is a run that has not begun.
+    let execute (policy: Retry.Policy) (behave: Behaviour) (lease: Lease) (flow: int) (epoch: int64) (sink: Sink) (g: Graph) (start: string) : Run =
+        let first = { Events = []; Out = []; Sink = sink; WaitedMs = 0; Over = false }
+        let order = Plan.order g |> Option.defaultValue []
+        let last =
+            order |> List.fold (fun run id ->
+                if run.Over then run
+                else
+                    match Graph.node g id with
+                    | Some n -> step policy behave lease flow epoch g start run n
+                    | None -> run) first
+        { last with Events = List.rev last.Events }
