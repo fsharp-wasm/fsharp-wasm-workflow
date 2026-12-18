@@ -1,0 +1,15 @@
+[submodule "lib/graphics"]
+	path = lib/graphics
+	url = ../fsharp-wasm-graphics
+[submodule "lib/gui"]
+	path = lib/gui
+	url = ../fsharp-wasm-gui
+[submodule "lib/runtime"]
+	path = lib/runtime
+	url = ../fsharp-wasm-runtime
+[submodule "lib/fsharp-wasm-core"]
+	path = lib/fsharp-wasm-core
+	url = ../fsharp-wasm-core
+[submodule "lib/wasmecto"]
+	path = lib/wasmecto
+	url = ../fsharp-wasmecto

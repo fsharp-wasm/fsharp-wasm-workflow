@@ -1,0 +1,15 @@
+# AGENTS.md
+
+How we work is written down once, in the compiler repository: **https://github.com/fsharp-wasm/fsharp-wasm/blob/develop/AGENTS.md**. Read it first; it applies here. What matters most:
+
+- **The compiler comes first**: a fault found while building on the stack is fixed in the compiler (fsharp-wasm), never worked around here; this repository is written the natural way.
+- Work on `develop`; `main` only by fast-forward after green CI; never rewrite pushed history.
+- Author and committer **Sascha Dewald** (the git identity of the machine), with the `Co-Authored-By` trailer.
+- Do not write it twice: look for what exists in a lower layer first.
+- Claims are measured and dated; answers to the maintainer are in German; code, comments and commits in English.
+- Nothing outward-facing (deploy, release, pull request, issue) without his go.
+
+This repository: the workflow engine of the platform and its editor. The library holds what a flow *is* (the catalogue of steps with typed ports, the graph, the check that a flow can run, the plan, and
+the edits as operations of `FSharp.Wasm.Edit`); the editor draws it on a canvas with the scene graph and `FSharp.Gui`, and reuses `Interact` (viewport, snapping, selection) and `Diagrams.Layered` (the layout)
+rather than writing them again. Nothing of a server is in it: the host gives the behaviour of the steps (what a connector does), and the engine guarantees what it must (a lease is fenced, an effect is
+applied once, a retry has a limit, a refusal is kept). The wire contract between the planes (`StreamHeader`, `ProvenanceHeader`) belongs to the stream library below this one, when there is one.
