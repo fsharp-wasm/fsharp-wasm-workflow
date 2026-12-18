@@ -17,10 +17,10 @@ const UNDO = 0, REDO = 1, REMOVE = 2, ARRANGE = 3, FIT = 4, ZOOM_OUT = 5, ZOOM_I
 const CALM = 0, FLAKY = 1, REFUSING = 2, START = 3;
 // the tabs of the inspector
 const SETTINGS = 0, PROBLEMS = 1, RUN = 2;
-// the first entry of the palette is the first kind of the first group (a trigger: it has no input, so a wire cannot be made to it); the fourth is the first connector (the query)
-const TRIGGER = 0, QUERY = 3;
-// the example flow: schedule 1, query 2, invoice 3, erp 4, dead letters 5, notify 6; five wires
-const ERP = 4;
+// the palette lists the catalogue in order: the first entry is a trigger (it has no input, so a wire cannot be made to it), the fifth is the first connector (the query, which takes a signal), the sixth the HTTP request (which takes a document)
+const TRIGGER = 0, QUERY = 4, HTTP = 5;
+// the example flow: schedule 1, query 2, invoice 3, erp 4, dead letters 5, notify 6; five wires.  The controls of the steps are in that order: the ERP is the fourth, and three wires are on it
+const ERP = 3;
 
 try {
   await page.setViewportSize({ width: 1400, height: 900 });
@@ -88,9 +88,9 @@ try {
   await click(TOOL, UNDO);
 
   // ── the keyboard ──────────────────────────────────────────────────────────
-  await click(STEP, 4);
+  await click(STEP, ERP);
   await press('Delete');
-  check('Delete removes the selected step and its wires', (await ex('steps')) === 5 && (await ex('wires')) === 3, `${await ex('steps')} / ${await ex('wires')}`);
+  check('Delete removes the selected step and its wires', (await ex('steps')) === 5 && (await ex('wires')) === 2, `${await ex('steps')} / ${await ex('wires')}`);
   await press('Control+z');
   check('Ctrl+Z brings them back', (await ex('steps')) === 6 && (await ex('wires')) === 5);
   await press('Control+y');
@@ -155,7 +155,7 @@ try {
   await page.waitForTimeout(150);
   check('undo takes the wire away', (await ex('wires')) === 0);
   await click(STEP, 1);
-  await click(ENTRY, QUERY);
+  await click(ENTRY, HTTP);
   check('with a step selected the new one goes to its right, wired to it', (await ex('steps')) === 3 && (await ex('wires')) === 1 && (await ex('stepX', 3)) > (await ex('stepX', 2)));
   await click(TOOL, ARRANGE);
   check('arrange puts the steps in layers, in one step of undo', (await ex('stepX', 1)) < (await ex('stepX', 3)));
@@ -178,15 +178,18 @@ try {
 
   // ── a phone ───────────────────────────────────────────────────────────────
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.waitForTimeout(500);
+  await open();
   check('a phone shows the canvas alone: no palette', (await where(ENTRY, 0)) === null && (await ex('sheetNumber')) === 0);
   await click(TOOL, 0);
   check('the first tool opens the palette over the canvas', (await ex('sheetNumber')) === 1 && (await where(ENTRY, 0)) !== null);
   await snap('phone-palette');
   await click(ENTRY, TRIGGER);
   check('an entry adds the step and closes the palette', (await ex('steps')) === 7 && (await ex('sheetNumber')) === 0);
+  check('a flow opens readable on a phone: from its first step, not shrunk to fit', (await ex('zoomPercent')) === 50 && (await ex('stepX', 1)) >= 0, `${await ex('zoomPercent')} %`);
   await click(STEP, 0);
-  check('a step opens the inspector', (await ex('sheetNumber')) === 2 && (await where(DELETE, 0)) !== null);
+  check('a tap selects a step and leaves the canvas as it is', (await ex('selected')) === 1 && (await ex('sheetNumber')) === 0);
+  await click(TOOL, 1);
+  check('the inspector tool opens the inspector over the canvas, with Delete in it', (await ex('sheetNumber')) === 2 && (await where(DELETE, 0)) !== null);
   await snap('phone-inspector');
 
   check('no error reached the page', errors.length === 0, errors.join(' | '));
