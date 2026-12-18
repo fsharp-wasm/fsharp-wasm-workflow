@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The flow as a value: the catalogue of steps and their typed ports, the graph, the check that a flow can run, the plan (order, loops, reach), and the edits of a flow as operations of
+       FSharp.Wasm.Edit.  Library only: no host, no drawing.  Written in the subset fsharp-wasm compiles, so the same sources run under .NET and as WebAssembly GC. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>FSharp.Wasm.Workflow</AssemblyName>
+    <RootNamespace>Workflow</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Ports.fs" />
+    <Compile Include="Catalogue.fs" />
+    <Compile Include="Graph.fs" />
+    <Compile Include="Plan.fs" />
+    <Compile Include="Check.fs" />
+    <Compile Include="Doc.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../lib/fsharp-wasm-core/FSharp.Wasm.Edit/FSharp.Wasm.Edit.fsproj" />
+  </ItemGroup>
+</Project>
