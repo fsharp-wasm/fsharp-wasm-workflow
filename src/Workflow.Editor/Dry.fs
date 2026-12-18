@@ -1,0 +1,95 @@
+namespace Workflow.Editor
+
+open Workflow
+
+/// How the simulated services behave in a dry run.
+type Scenario =
+    /// every service answers
+    | Calm
+    /// every connector fails its first try, and answers the second: what the retries are for
+    | Flaky
+    /// every step that has a way out for what is refused refuses: what the dead letters are for
+    | Refusing
+
+/// What happened to a step in a dry run.
+type Status =
+    | Succeeded
+    | Retried of tries: int
+    | Held of reason: string
+    | Waiting of reason: string
+    | Halted of reason: string
+    | Replayed
+    /// the worker's lease was older than one the sink had seen
+    | Superseded
+
+type Report =
+    { Scenario: Scenario
+      Status: (int * Status) list
+      /// the ports that put something out, as (step, port): the wires the run went along
+      Taken: (int * string) list
+      /// what the run did, in words, in order
+      Lines: string list
+      WaitedMs: int }
+
+/// A dry run of a flow through the engine of this library, with services that are made up: a step is not connected to anything, and what it "answers" is what the scenario says.  It shows what the
+/// flow does when a service is slow or refuses (the retries, the dead letters, a join that waits), not what a real service would answer.
+module Dry =
+
+    let name (s: Scenario) : string =
+        match s with
+        | Calm -> "Every service answers"
+        | Flaky -> "Connectors fail once"
+        | Refusing -> "Services refuse"
+
+    let scenarios : Scenario list = [ Calm; Flaky; Refusing ]
+
+    /// What the trigger puts out.
+    let start : string = "order-1001"
+
+    let behave (scenario: Scenario) : Engine.Behaviour =
+        fun n attempt inputs ->
+            let spec = Graph.spec n
+            let seen = inputs |> List.map snd |> String.concat "+"
+            let out = n.Kind + "(" + seen + ")"
+            match scenario, spec with
+            | Flaky, Some s when s.Category = Connector && attempt = 1 -> Again "no answer in time"
+            | Refusing, Some s when s.Outputs |> List.exists (fun p -> p.Route <> Onward) -> Refused "refused (simulated)"
+            | _, Some _ when n.Kind = "if" -> Route("then", out)
+            | _, Some s when s.Outputs |> List.exists (fun p -> p.Route = Failed) && n.Kind = "approval" -> Route("approved", out)
+            | _ -> Output out
+
+    let private statusOf (events: Event list) (id: int) : Status option =
+        let mine = events |> List.filter (fun e ->
+            match e with
+            | Ran(s, _) | Tried(s, _, _, _) | Kept(s, _, _) | Stopped(s, _) | Repeated s | Fenced(s, _) | Idle(s, _) -> s = id)
+        let reason = mine |> List.tryPick (fun e -> match e with Kept(_, _, why) -> Some(Held why) | Stopped(_, why) -> Some(Halted why) | Fenced _ -> Some Superseded | _ -> None)
+        match reason with
+        | Some r -> Some r
+        | None ->
+            let tries = mine |> List.filter (fun e -> match e with Tried _ -> true | _ -> false) |> List.length
+            if mine |> List.exists (fun e -> match e with Repeated _ -> true | _ -> false) then Some Replayed
+            elif mine |> List.exists (fun e -> match e with Ran _ -> true | _ -> false) then Some(if tries > 0 then Retried tries else Succeeded)
+            else mine |> List.tryPick (fun e -> match e with Idle(_, why) -> Some(Waiting why) | _ -> None)
+
+    let private describe (g: Graph) (e: Event) : string =
+        let who (id: int) = match Graph.node g id with Some n -> Graph.title n | None -> "step " + string id
+        match e with
+        | Ran(s, port) -> who s + " ran" + (if port = "" then "" else ", out by " + port)
+        | Tried(s, k, ms, why) -> who s + ": try " + string k + " failed (" + why + "), again in " + string ms + " ms"
+        | Kept(s, port, why) -> who s + " refused the item: " + why + "; kept, out by " + port
+        | Stopped(s, why) -> who s + " stopped the flow: " + why
+        | Repeated s -> who s + " had done this already: not done again"
+        | Fenced(s, _) -> who s + " was fenced: its lease is older than one the sink has seen"
+        | Idle(s, why) -> who s + " waited: " + why
+
+    /// The run of a flow that can run (no fault in the check), or why not.
+    let run (scenario: Scenario) (items: Item list) : Result<Report, string> =
+        let g = Graph.ofItems items
+        if not (Check.publishable (Check.run g)) then Error "Fix the faults in the Problems tab first: a flow with a fault does not run."
+        else
+            match Lease.take 1 0L 60000L Lease.none with
+            | Error _ -> Error "No lease could be taken."
+            | Ok(lease, _) ->
+                let r = Engine.execute Retry.standard (behave scenario) lease 1 1L Sink.empty g start
+                let status = g.Nodes |> List.choose (fun n -> statusOf r.Events n.Id |> Option.map (fun s -> n.Id, s))
+                Ok { Scenario = scenario; Status = status; Taken = r.Out |> List.map (fun (a, p, _) -> a, p); Lines = r.Events |> List.map (describe g); WaitedMs = r.WaitedMs }
