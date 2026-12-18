@@ -1,0 +1,15 @@
+{
+  "name": "fsharp-wasm-workflow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A workflow engine and its editor: steps with typed ports, a check that a flow can run, and a canvas to draw it, in F# compiled to WebAssembly GC",
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "serve": "node build/serve.mjs",
+    "test:e2e": "node tests/e2e/workflow.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.59.1"
+  }
+}

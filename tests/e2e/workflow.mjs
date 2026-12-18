@@ -1,0 +1,198 @@
+// End-to-end: the workflow editor (dist/WorkflowApp.wasm) in a real Chromium.  Everything is drawn on one canvas, so it is driven by pointer and key events at the places the module itself reports
+// (`probeX`/`probeY`: the centre of the n-th step, palette entry, tool …; `portX`/`portY`: a port of a step), and what it holds is read from the counts it exports.
+//   bash build/build.sh && node tests/e2e/workflow.mjs          (WORKFLOW_SHOTS=<dir> writes a screenshot of each state)
+import { fileURLToPath } from 'node:url';
+import { serve, launch, checker } from '../../lib/runtime/tests/e2e/lib.mjs';
+
+const { server, base } = await serve(fileURLToPath(new URL('../..', import.meta.url)));
+const { check, failures } = checker();
+const { browser, page, errors } = await launch();
+const shot = process.env.WORKFLOW_SHOTS ?? '';
+
+// what `probeX`/`probeY` count
+const STEP = 0, ENTRY = 1, TOOL = 2, RUN_BUTTON = 3, TAB = 4, RUN_PANEL = 5, DELETE = 6;
+// the tools of the toolbar of a wide window, in order
+const UNDO = 0, REDO = 1, REMOVE = 2, ARRANGE = 3, FIT = 4, ZOOM_OUT = 5, ZOOM_IN = 6, HAND = 7, NEW = 8, SAVE = 9;
+// the buttons of the Run tab: the three scenarios, then the run
+const CALM = 0, FLAKY = 1, REFUSING = 2, START = 3;
+// the tabs of the inspector
+const SETTINGS = 0, PROBLEMS = 1, RUN = 2;
+// the first entry of the palette is the first kind of the first group (a trigger: it has no input, so a wire cannot be made to it); the fourth is the first connector (the query)
+const TRIGGER = 0, QUERY = 3;
+// the example flow: schedule 1, query 2, invoice 3, erp 4, dead letters 5, notify 6; five wires
+const ERP = 4;
+
+try {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const open = async () => {
+    await page.goto(`${base}/web/index.html`);
+    await page.waitForFunction(() => window.__module?.exports?.steps, null, { timeout: 60000 });
+    await page.waitForTimeout(600);
+  };
+  await open();
+  const ex = (name, ...args) => page.evaluate(([n, a]) => window.__module.exports[n](...a), [name, args]);
+  const box = () => page.locator('#gfx').boundingBox();
+  const at = async (x, y) => { const b = await box(); return [b.x + x, b.y + y]; };
+  const where = async (kind, n) => {
+    const x = await ex('probeX', kind, n);
+    return x < 0 ? null : at(x, await ex('probeY', kind, n));
+  };
+  const click = async (kind, n) => {
+    const p = await where(kind, n);
+    if (!p) throw new Error(`nothing to click: kind ${kind}, n ${n}`);
+    await page.mouse.click(p[0], p[1]);
+    await page.waitForTimeout(250);
+  };
+  // the n-th step is the one that was added n-th: the controls are in the order of the flow
+  const dragBetween = async ([x0, y0], [x1, y1]) => {
+    await page.mouse.move(x0, y0);
+    await page.mouse.down();
+    for (let k = 1; k <= 8; k++) await page.mouse.move(x0 + ((x1 - x0) * k) / 8, y0 + ((y1 - y0) * k) / 8);
+    await page.mouse.up();
+    await page.waitForTimeout(250);
+  };
+  const stepAt = async (id) => at(await ex('stepX', id), await ex('stepY', id)).then(([x, y]) => [x, y]);
+  const press = async (key) => { await page.keyboard.press(key); await page.waitForTimeout(150); };
+  const look = () => page.evaluate(() => {
+    const c = document.getElementById('gfx');
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    const colours = new Set();
+    for (let i = 0; i < d.length; i += 4 * 17) colours.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+    return colours.size;
+  });
+  const snap = async (name) => { if (shot) await page.screenshot({ path: `${shot}/${name}.png` }); };
+
+  // ── the example opens ─────────────────────────────────────────────────────
+  check('the example flow is on show: six steps, five wires, nothing wrong with it', (await ex('steps')) === 6 && (await ex('wires')) === 5 && (await ex('faults')) === 0 && (await ex('cautions')) === 0,
+        `${await ex('steps')} steps, ${await ex('wires')} wires, ${await ex('faults')} faults`);
+  check('opening is not an edit: nothing to undo, nothing kept', !(await ex('canUndo')) && (await ex('keptLength')) === 0);
+  check('the page is painted', (await look()) > 12);
+  check('the canvas fills the window under the bar of the site', (await box()).width >= 1399 && (await box()).height > 700, JSON.stringify(await box()));
+  check('every step has a control for the keyboard', (await where(STEP, 5)) !== null && (await where(STEP, 6)) === null);
+  await snap('example');
+
+  // ── selecting and moving ──────────────────────────────────────────────────
+  await click(STEP, 2);
+  check('a click selects a step', (await ex('selected')) === 1 && (await ex('firstSelected')) === 3);
+  check('and the inspector offers to delete it', (await where(DELETE, 0)) !== null);
+  await snap('selected');
+  const x0 = await ex('stepX', 3);
+  const start = await where(STEP, 2);
+  await dragBetween(start, [start[0] + 96, start[1]]);
+  check('a drag moves the step', (await ex('stepX', 3)) > x0 + 40, `${x0} -> ${await ex('stepX', 3)}`);
+  check('and is one step of undo', await ex('canUndo'));
+  await click(TOOL, UNDO);
+  check('undo puts it back', (await ex('stepX', 3)) === x0 && !(await ex('canUndo')) && (await ex('canRedo')));
+  await click(TOOL, REDO);
+  check('redo moves it again', (await ex('stepX', 3)) > x0 + 40);
+  await click(TOOL, UNDO);
+
+  // ── the keyboard ──────────────────────────────────────────────────────────
+  await click(STEP, 4);
+  await press('Delete');
+  check('Delete removes the selected step and its wires', (await ex('steps')) === 5 && (await ex('wires')) === 3, `${await ex('steps')} / ${await ex('wires')}`);
+  await press('Control+z');
+  check('Ctrl+Z brings them back', (await ex('steps')) === 6 && (await ex('wires')) === 5);
+  await press('Control+y');
+  check('Ctrl+Y does it again', (await ex('steps')) === 5);
+  await press('Control+z');
+  await click(STEP, 0);
+  const y1 = await ex('stepY', 1);
+  await press('ArrowDown');
+  check('an arrow moves the selected step one cell of the grid', (await ex('stepY', 1)) === y1 + 16, `${y1} -> ${await ex('stepY', 1)}`);
+  await press('Control+z');
+
+  // ── the view ──────────────────────────────────────────────────────────────
+  const zoom0 = await ex('zoomPercent');
+  const canvas = await box();
+  await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+  await page.mouse.wheel(0, -300);
+  await page.waitForTimeout(250);
+  check('the wheel zooms in', (await ex('zoomPercent')) > zoom0, `${zoom0}% -> ${await ex('zoomPercent')}%`);
+  await click(TOOL, FIT);
+  check('fit brings the whole flow back into the window', (await ex('zoomPercent')) === zoom0, `${zoom0}% -> ${await ex('zoomPercent')}%`);
+  await click(TOOL, ZOOM_OUT);
+  check('zoom out makes it smaller', (await ex('zoomPercent')) < zoom0);
+  await click(TOOL, FIT);
+  await click(TOOL, HAND);
+  check('the hand tool is on', await ex('handOn'));
+  await click(TOOL, HAND);
+  await snap('view');
+
+  // ── a dry run ─────────────────────────────────────────────────────────────
+  await click(RUN_BUTTON, 0);
+  check('the Run tab opens with the report: the four steps that ran', (await ex('tabNumber')) === RUN && (await ex('stepsRan')) === 4 && (await ex('tookDeadWay')) === 0, `${await ex('stepsRan')} ran`);
+  await snap('run-calm');
+  await click(RUN_PANEL, REFUSING);
+  check('another scenario ends the report', (await ex('scenarioNumber')) === 2 && (await ex('stepsRan')) === -1);
+  await click(RUN_PANEL, START);
+  check('when the ERP refuses the invoice goes the way for what is refused, to the dead letters and to finance', (await ex('tookDeadWay')) === 1 && (await ex('stepsRan')) === 5, `${await ex('stepsRan')} ran`);
+  await snap('run-refusing');
+  await click(RUN_PANEL, FLAKY);
+  await click(RUN_PANEL, START);
+  check('a flaky connector is tried again, and the wait is counted', (await ex('stepsRan')) === 4 && (await ex('waitedMs')) > 0, `${await ex('stepsRan')} ran, ${await ex('waitedMs')} ms`);
+  await click(TAB, SETTINGS);
+
+  // ── a flow of one's own ───────────────────────────────────────────────────
+  await click(TOOL, NEW);
+  check('a new flow is empty', (await ex('steps')) === 0 && (await ex('wires')) === 0 && !(await ex('canUndo')));
+  await snap('empty');
+  await click(ENTRY, TRIGGER);
+  check('an entry of the palette adds the step and selects it', (await ex('steps')) === 1 && (await ex('selected')) === 1);
+  await page.mouse.click(canvas.x + canvas.width - 320, canvas.y + canvas.height - 120);
+  await page.waitForTimeout(250);
+  check('a click on the empty canvas lets go of it', (await ex('selected')) === 0);
+  await click(ENTRY, QUERY);
+  check('with nothing selected the new step is not wired', (await ex('steps')) === 2 && (await ex('wires')) === 0);
+  const from = [await ex('portX', 1, true, 0), await ex('portY', 1, true, 0)];
+  const to = [await ex('portX', 2, false, 0), await ex('portY', 2, false, 0)];
+  check('the ports are where the module says', from[0] > 0 && to[0] > 0);
+  await dragBetween(await at(...from), await at(...to));
+  check('a wire dragged from an output to an input connects them', (await ex('wires')) === 1, `${await ex('wires')} wires`);
+  check('the flow has no fault: the query is fed, the schedule feeds it', (await ex('faults')) === 0);
+  await snap('own-flow');
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(150);
+  check('undo takes the wire away', (await ex('wires')) === 0);
+  await click(STEP, 1);
+  await click(ENTRY, QUERY);
+  check('with a step selected the new one goes to its right, wired to it', (await ex('steps')) === 3 && (await ex('wires')) === 1 && (await ex('stepX', 3)) > (await ex('stepX', 2)));
+  await click(TOOL, ARRANGE);
+  check('arrange puts the steps in layers, in one step of undo', (await ex('stepX', 1)) < (await ex('stepX', 3)));
+
+  // ── the flow is kept ──────────────────────────────────────────────────────
+  check('an edit is kept', (await ex('keptLength')) > 0);
+  const stepsBefore = await ex('steps');
+  await open();
+  check('the next visit opens what was kept', (await ex('steps')) === stepsBefore, `${await ex('steps')} vs ${stepsBefore}`);
+  await click(TOOL, NEW);
+  await open();
+  check('a flow that was cleared stays empty on the next visit', (await ex('steps')) === 0);
+  await page.evaluate(() => localStorage.clear());
+  await open();
+  check('a first visit opens the example', (await ex('steps')) === 6);
+
+  // ── a file ────────────────────────────────────────────────────────────────
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), click(TOOL, SAVE)]);
+  check('save gives the flow as a file named workflow.json', download !== null && download.suggestedFilename() === 'workflow.json', download ? download.suggestedFilename() : 'no download');
+
+  // ── a phone ───────────────────────────────────────────────────────────────
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.waitForTimeout(500);
+  check('a phone shows the canvas alone: no palette', (await where(ENTRY, 0)) === null && (await ex('sheetNumber')) === 0);
+  await click(TOOL, 0);
+  check('the first tool opens the palette over the canvas', (await ex('sheetNumber')) === 1 && (await where(ENTRY, 0)) !== null);
+  await snap('phone-palette');
+  await click(ENTRY, TRIGGER);
+  check('an entry adds the step and closes the palette', (await ex('steps')) === 7 && (await ex('sheetNumber')) === 0);
+  await click(STEP, 0);
+  check('a step opens the inspector', (await ex('sheetNumber')) === 2 && (await where(DELETE, 0)) !== null);
+  await snap('phone-inspector');
+
+  check('no error reached the page', errors.length === 0, errors.join(' | '));
+  check('an update of the model is quick', (await ex('updateMs')) < 50, String(await ex('updateMs')));
+} finally {
+  await browser.close();
+  server.close();
+}
+process.exit(failures() ? 1 : 0);
