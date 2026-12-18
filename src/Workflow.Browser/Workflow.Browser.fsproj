@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The workflow editor as a browser module: the editor in the shell of the gui library, drawn onto one <canvas> through the functions of runtime/gfx.js (fsharp-wasm-runtime), which also forwards
+       pointer, key, text and size events to the exports of this module.  Compiled to WasmGC by the fsharp-wasm compiler: bash build/build.sh  ->  dist/WorkflowApp.wasm.  Only this project's last file
+       becomes the module's exports; the dependencies stay in their own projects. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>preview</LangVersion>
+    <RootNamespace>Workflow.Browser</RootNamespace>
+    <NuGetAudit>false</NuGetAudit>
+    <NoWarn>$(NoWarn);NU1900;NETSDK1188</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="WorkflowApp.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Workflow.Editor/Workflow.Editor.fsproj" />
+    <ProjectReference Include="../../lib/graphics/src/FSharp.Graphics.Canvas/FSharp.Graphics.Canvas.fsproj" />
+    <ProjectReference Include="../../lib/runtime/src/FSharpWasmRuntime.fsproj" />
+  </ItemGroup>
+</Project>
