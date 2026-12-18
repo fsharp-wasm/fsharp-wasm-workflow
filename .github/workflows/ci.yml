@@ -76,7 +76,7 @@ jobs:
           sudo install -m755 "$RUNNER_TEMP/wasm-tools-${WASM_TOOLS}-x86_64-linux/wasm-tools" /usr/local/bin/wasm-tools
           wasm-tools --version
 
-      # the suites of the library and the editor, compiled to WebAssembly GC and run in Node: the same 74 checks as under .NET
+      # the suites of the library and the editor, compiled to WebAssembly GC and run in Node: the same 75 checks as under .NET
       - name: Suites as WebAssembly GC
         env:
           FSHARP_WASM_DIR: ${{ github.workspace }}/compiler

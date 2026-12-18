@@ -59,7 +59,8 @@ npm install && node tests/e2e/workflow.mjs
 
 ## What was measured
 
-2026-12-18: 74 checks pass under .NET and, compiled to WebAssembly GC (654 291 bytes), in Node; each family of the editor's checks was shown to fail when the code it guards is broken (moves not committed,
-the new step not wired, the flow kept on a selection, the wheel zooming about the wrong point, a wire allowed onto an input that refuses).
+2026-12-18: 75 checks pass under .NET and, compiled to WebAssembly GC (656 930 bytes), in Node; the page (`dist/WorkflowApp.wasm`, 592 746 bytes) passes 46 checks in Chromium, driven by pointer and key events on the one canvas,
+on a wide window and on a phone (390 px). Each family of the editor's checks was shown to fail when the code it guards is broken (moves not committed, the new step not wired, the flow kept on a selection, the wheel
+zooming about the wrong point, a wire allowed onto an input that refuses). Not measured: other browsers than Chromium, the speed of a large flow (the update of the example takes under 50 ms), screen readers.
 
 Apache-2.0, see `LICENSE` and `NOTICE`.
