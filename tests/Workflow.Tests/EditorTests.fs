@@ -213,6 +213,18 @@ let editing =
             let x id = (node m id).X
             Expect.isTrue (x 1 < x 2 && x 2 < x 3 && x 3 < x 4 && x 4 < x 5 && x 4 < x 6) "every wire runs to the right"
             Expect.equal (send Env.none [ Msg.Undo ] m).Items scrambled "undone at once"
+        testCase "a flow opens whole where that stays readable, and at the readable zoom from its left end where it does not" <| fun () ->
+            let seen (m: Model) (n: Node) = Viewport.toScreen m.View (Vec2.create n.X n.Y)
+            let big = open_ wide Model.example
+            Expect.isTrue (big.View.Zoom >= 0.5f && big.View.Zoom <= 1.0f) "the whole example is readable in a wide window"
+            let last = node big 6
+            Expect.isTrue ((seen big last).X + Geo.nodeWidth * big.View.Zoom <= wide.X) "and every step is on show"
+            let small = open_ phone Model.example
+            Expect.equal small.View.Zoom 0.5f "a phone keeps the text readable"
+            Expect.isTrue ((seen small (node small 1)).X >= 0.0f && (seen small (node small 1)).X <= 64.0f) "from the first step"
+            Expect.isTrue (Viewport.fit (Vec2.create 390.0f 736.0f) 48.0f (Geo.extent (Graph.ofItems Model.example)) |> fun v -> v.Zoom < 0.5f) "where the whole flow would not be"
+            let all = send Env.none [ Msg.FitView ] small
+            Expect.isTrue (all.View.Zoom < 0.5f) "and Fit still shows the whole of it, as asked"
         testCase "the flow is kept after an edit and not after a selection, and a new flow starts clean" <| fun () ->
             let kept = ResizeArray<string>()
             let env = { Env.none with Remember = kept.Add }

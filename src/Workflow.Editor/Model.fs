@@ -213,6 +213,19 @@ module Model =
         if size.X < 32.0f || size.Y < 32.0f then m
         else { m with View = Viewport.fit size 48.0f (Geo.extent (graph m)) }
 
+    /// The smallest zoom at which the text of a step can still be read.
+    let private readable = 0.5f
+
+    /// The view a flow is opened with: the whole flow when that stays readable, else readable at the left end of it (where a flow starts) to be panned from there.
+    let private openTo (m: Model) : Model =
+        let size = canvasSize m
+        if size.X < 32.0f || size.Y < 32.0f then m
+        else
+            let content = Geo.extent (graph m)
+            let whole = Viewport.fit size 48.0f content
+            if whole.Zoom >= readable then { m with View = whole }
+            else { m with View = Viewport.centred size readable (Vec2.create (content.X - (48.0f - size.X * 0.5f) / readable) (content.Y + content.H * 0.5f)) }
+
     /// The middle of what is seen, in the space of the flow.
     let private centre (m: Model) : Vec2 = Viewport.toWorld m.View (Vec2.scale 0.5f (canvasSize m))
 
@@ -411,7 +424,7 @@ module Model =
              | _ -> m)
         | Fit win ->
             let m' = { m with Window = win }
-            if m.Fitted then m' else fitTo { m' with Fitted = true }
+            if m.Fitted then m' else openTo { m' with Fitted = true }
         | Down(p, b) -> press p b m
         | Moved p -> drag p m
         | Up(p, _) -> release p m
@@ -446,7 +459,7 @@ module Model =
         | Zoom up -> zoom up m
         | ToggleHand -> { m with Hand = not m.Hand }
         | New -> replace [] m |> say "A new flow"
-        | Example -> fitTo (replace example m) |> say "The example flow"
+        | Example -> openTo (replace example m) |> say "The example flow"
         | SetParam(id, key, v) -> commit ("param:" + string id + ":" + key) (Doc.setParam id key v m.Items) m
         | Rename(id, t) -> commit ("title:" + string id) (Doc.retitle id t m.Items) m
         | ShowTab t -> { m with Tab = t; InspectorScroll = 0.0f }
@@ -468,6 +481,6 @@ module Model =
             say "The flow was copied as JSON" m
         | OpenFlow text ->
             (match Persist.ofJson text with
-             | Some items -> fitTo (replace items m) |> say "The flow was opened"
+             | Some items -> openTo (replace items m) |> say "The flow was opened"
              | None -> say "That is not a flow of this editor" m)
         | ClearToast -> { m with Toast = None }
