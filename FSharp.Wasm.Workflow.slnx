@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/Workflow/Workflow.fsproj" />
+  <Project Path="src/Workflow.Editor/Workflow.Editor.fsproj" />
+  <Project Path="src/Workflow.Browser/Workflow.Browser.fsproj" />
+  <Project Path="tests/Workflow.Tests/Workflow.Tests.fsproj" />
+</Solution>
