@@ -193,4 +193,134 @@ let doc =
             Expect.equal undone invoicing "one undo"
     ]
 
-let suites : Test list = [ catalogue; check; plan; doc ]
+let private got (r: Result<Lease * Leases, int>) : Lease * Leases = match r with Ok x -> x | Error w -> failwith ("held by " + string w)
+
+let ledger =
+    testList "Leases and the ledger" [
+        testCase "a lease is given to one worker at a time, and the fence grows when it is taken over" <| fun () ->
+            let a, l1 = got (Lease.take 1 0L 100L Lease.none)
+            Expect.equal (a.Worker, a.Fence, a.Until) (1, 1L, 100L) "the first"
+            Expect.equal (Lease.take 2 50L 100L l1 |> Result.isError) true "held until 100"
+            Expect.equal (match Lease.take 2 50L 100L l1 with Error w -> w | Ok _ -> -1) 1 "and says by whom"
+            let renewed, l2 = got (Lease.take 1 60L 100L l1)
+            Expect.equal (renewed.Fence, renewed.Until) (1L, 160L) "the holder renews: the same fence, a later end"
+            let b, _ = got (Lease.take 2 160L 100L l2)
+            Expect.equal (b.Worker, b.Fence) (2, 2L) "after the end, another gets a larger fence"
+            Expect.isTrue (Lease.valid 99L a && not (Lease.valid 100L a)) "valid until its end"
+        testCase "the sink applies a key once, gives the first answer back, and refuses a lease older than one it has seen" <| fun () ->
+            let key = { Flow = 1; Step = 4; Epoch = 7L; Item = 99L }
+            let l1 = { Worker = 1; Fence = 1L; Until = 100L }
+            let l2 = { Worker = 2; Fence = 2L; Until = 200L }
+            let v1, s1 = Sink.write l1 key "first" Sink.empty
+            Expect.equal v1 Done "applied"
+            let v2, s2 = Sink.write l1 key "second" s1
+            Expect.equal v2 (Already "first") "not twice"
+            Expect.equal s2.Applied.Length 1 "one write"
+            let v3, s3 = Sink.write l2 { key with Item = 100L } "third" s2
+            Expect.equal (v3, s3.Highest) (Done, 2L) "the new lease writes and raises the fence"
+            let v4, s4 = Sink.write l1 { key with Item = 101L } "late" s3
+            Expect.equal v4 (Stale 2L) "the old lease is refused"
+            Expect.equal s4 s3 "and nothing was written"
+            let v5, _ = Sink.write l1 key "peek" s3
+            Expect.equal v5 (Stale 2L) "a stale worker learns nothing of keys, either"
+        testCase "the wait doubles and stops at the cap" <| fun () ->
+            let p = Retry.standard
+            Expect.equal ([ 1; 2; 3; 4; 5; 6 ] |> List.map (Retry.delay p)) [ 200; 400; 800; 1600; 3200; 5000 ] "200 ms, doubled, up to 5 s"
+            Expect.equal (Retry.delay p 99) 5000 "a large attempt does not overflow"
+    ]
+
+let private lease (fence: int64) : Lease = { Worker = 1; Fence = fence; Until = 1000L }
+let private ok : Engine.Behaviour = fun n _ inputs -> Output(n.Kind + "(" + (inputs |> List.map snd |> String.concat ",") + ")")
+let private runWith (behave: Engine.Behaviour) (sink: Sink) (items: Item list) : Run = Engine.execute Retry.standard behave (lease 1L) 1 1L sink (Graph.ofItems items) "go"
+let private ran (r: Run) : (int * string) list = r.Events |> List.choose (fun e -> match e with Ran(s, p) -> Some(s, p) | _ -> None)
+
+let engine =
+    testList "The engine" [
+        testCase "the steps run in order, each fed by what came to it, and the effect is written once" <| fun () ->
+            let r = runWith ok Sink.empty invoicing
+            Expect.equal (ran r) [ 1, "out"; 2, "out"; 3, "out"; 4, "out" ] "the chain"
+            Expect.equal (r.Out |> List.last) (4, "out", "erp(invoice(query(go)))") "what travelled"
+            Expect.equal (r.Events |> List.last) (Idle(5, "nothing arrived")) "nothing was refused, so the dead letters have nothing"
+            Expect.equal (r.Sink.Applied |> List.map (fun a -> a.Key.Step)) [ 4 ] "the ERP was written, once"
+            Expect.isFalse r.Over "to its end"
+        testCase "a step that fails for a reason that may pass is tried again after a doubling wait, and goes on when it works" <| fun () ->
+            let flaky : Engine.Behaviour = fun n k i -> if n.Kind = "erp" && k < 3 then Again "timeout" else ok n k i
+            let r = runWith flaky Sink.empty invoicing
+            Expect.equal (r.Events |> List.choose (fun e -> match e with Tried(s, k, d, _) -> Some(s, k, d) | _ -> None)) [ 4, 1, 200; 4, 2, 400 ] "two tries, 200 and 400 ms"
+            Expect.equal r.WaitedMs 600 "waited"
+            Expect.equal (ran r |> List.last) (4, "out") "and then it worked"
+            Expect.equal r.Sink.Applied.Length 1 "one write, not one per try"
+        testCase "a step that does not work in time is refused: the item goes to the dead letters, with the reason" <| fun () ->
+            let down : Engine.Behaviour = fun n k i -> if n.Kind = "erp" then Again "timeout" else ok n k i
+            let r = runWith down Sink.empty invoicing
+            Expect.equal (r.Events |> List.filter (fun e -> match e with Kept _ -> true | _ -> false)) [ Kept(4, "dead", "timeout (given up after 3 tries)") ] "kept"
+            Expect.equal (ran r |> List.last) (5, "") "the dead letters ran"
+            Expect.equal (r.Sink.Applied |> List.map (fun a -> a.Key.Step, a.Value)) [ 5, "deadletter(timeout (given up after 3 tries))" ] "the dead letters hold the reason, and the ERP was not written"
+        testCase "a refusal with nowhere to go stops the flow" <| fun () ->
+            let no : Engine.Behaviour = fun n k i -> if n.Kind = "invoice" then Refused "bad row" else ok n k i
+            let r = runWith no Sink.empty invoicing
+            Expect.equal (r.Events |> List.last) (Stopped(3, "bad row")) "stopped at the step"
+            Expect.isTrue r.Over "over"
+            Expect.equal r.Sink.Applied [] "nothing written"
+        testCase "a step that chooses a way out starts only what is on that way" <| fun () ->
+            let g = [ n 1 "webhook"; n 2 "if"; n 3 "transform"; n 4 "notify"; w 10 1 "out" 2 "in"; w 11 2 "then" 3 "in"; w 12 2 "else" 4 "in" ]
+            let pick (way: string) : Engine.Behaviour = fun n k i -> if n.Kind = "if" then Route(way, "x") else ok n k i
+            Expect.equal (ran (runWith (pick "then") Sink.empty g)) [ 1, "out"; 2, "then"; 3, "out" ] "then: the transform runs, the notice does not"
+            let r = runWith (pick "else") Sink.empty g
+            Expect.equal (ran r) [ 1, "out"; 2, "else"; 4, "" ] "else: the other way"
+            Expect.equal (r.Events |> List.contains (Idle(3, "nothing arrived"))) true "the step on the way not taken is idle"
+        testCase "a join goes on when its quorum has come, and not before" <| fun () ->
+            let g = [ n 1 "webhook"; n 2 "transform"; n 3 "transform"; n 4 "join"; n 5 "transform"; w 10 1 "out" 2 "in"; w 11 1 "out" 3 "in"; w 12 2 "out" 4 "in"; w 13 3 "out" 4 "in"; w 14 4 "out" 5 "in" ]
+            let r = runWith ok Sink.empty g
+            Expect.equal (r.Out |> List.filter (fun (s, _, _) -> s = 4)) [ 4, "out", "transform(go)+transform(go)" ] "both branches joined"
+            let waiting = runWith ok Sink.empty (g |> set 4 "quorum" "3")
+            Expect.equal (waiting.Events |> List.contains (Idle(4, "2 of 3 branches arrived"))) true "short of the quorum"
+            Expect.equal (ran waiting |> List.exists (fun (s, _) -> s = 5)) false "so the step after it did not run"
+        testCase "a replay of the same item in the same epoch writes nothing twice; another epoch is another effect" <| fun () ->
+            let first = runWith ok Sink.empty invoicing
+            let again = runWith ok first.Sink invoicing
+            Expect.equal again.Sink.Applied.Length 1 "still one"
+            Expect.equal (again.Events |> List.contains (Repeated 4)) true "said so"
+            Expect.equal (again.Out |> List.last) (first.Out |> List.last) "the first answer went on"
+            let next = Engine.execute Retry.standard ok (lease 1L) 1 2L first.Sink (Graph.ofItems invoicing) "go"
+            Expect.equal next.Sink.Applied.Length 2 "the next epoch is a new write"
+        testCase "a worker whose lease was taken over writes nothing" <| fun () ->
+            let newer = Engine.execute Retry.standard ok (lease 2L) 1 1L Sink.empty (Graph.ofItems invoicing) "go"
+            let late = Engine.execute Retry.standard ok (lease 1L) 1 1L newer.Sink (Graph.ofItems invoicing) "go"
+            Expect.equal (late.Events |> List.last) (Fenced(4, 2L)) "fenced at the effect"
+            Expect.isTrue late.Over "it stops"
+            Expect.equal late.Sink newer.Sink "the sink is as the newer worker left it"
+        testCase "under lease churn an effect is applied once, by the newest lease, however often it is replayed" <| fun () ->
+            // workers ask for the lease at random times and replay the run, and slow ones replay it with leases that ran out long ago
+            let mutable seed = 12345L
+            let next (below: int) : int =
+                seed <- (seed * 1103515245L + 12345L) &&& 0x7fffffffL
+                int (seed >>> 8) % below
+            let mutable leases = Lease.none
+            let mutable sink = Sink.empty
+            let mutable old : Lease list = []
+            let mutable now = 0L
+            let mutable fenced = 0
+            let mutable repeated = 0
+            for _ in 1 .. 300 do
+                now <- now + int64 (next 80)
+                let worker = 1 + next 3
+                let held =
+                    match Lease.take worker now 100L leases with
+                    | Ok(l, ls) -> leases <- ls; old <- l :: old; Some l
+                    | Error _ -> None
+                // a slow worker replays with a lease it was given earlier
+                let who = if next 4 = 0 && not old.IsEmpty then Some(List.item (next old.Length) old) else held
+                match who with
+                | Some l ->
+                    let r = Engine.execute Retry.standard ok l 1 1L sink (Graph.ofItems invoicing) "go"
+                    sink <- r.Sink
+                    if r.Events |> List.exists (fun e -> match e with Fenced _ -> true | _ -> false) then fenced <- fenced + 1
+                    if r.Events |> List.contains (Repeated 4) then repeated <- repeated + 1
+                | None -> ()
+            Expect.equal sink.Applied.Length 1 "one write in all"
+            Expect.equal ((List.head sink.Applied).Fence) 1L "by the first lease that got there, and no other was let to write after"
+            Expect.isTrue (fenced > 0 && repeated > 0) "the run had replays that were fenced and replays that were repeated"
+    ]
+
+let suites : Test list = [ catalogue; check; plan; doc; ledger; engine ]
