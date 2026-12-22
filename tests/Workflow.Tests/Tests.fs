@@ -223,6 +223,27 @@ let ledger =
             Expect.equal s4 s3 "and nothing was written"
             let v5, _ = Sink.write l1 key "peek" s3
             Expect.equal v5 (Stale 2L) "a stale worker learns nothing of keys, either"
+        testCase "what the sink applied is a journal: a flow has a chain of its own, and a version someone holds stays as it was" <| fun () ->
+            let l = { Worker = 1; Fence = 1L; Until = 100L }
+            let key flow item = { Flow = flow; Step = 4; Epoch = 7L; Item = item }
+            let write (k: Key) (s: Sink) = snd (Sink.write l k (string k.Item) s)
+            let s1 = Sink.empty |> write (key 1 10L) |> write (key 2 20L) |> write (key 1 11L)
+            Expect.equal (Sink.ofFlow 1 s1 |> List.map (fun a -> a.Key.Item)) [ 10L; 11L ] "flow 1: its two writes, in the order they landed"
+            Expect.equal (Sink.ofFlow 2 s1 |> List.map (fun a -> a.Key.Item)) [ 20L ] "flow 2: its one"
+            Expect.equal (Sink.ofFlow 3 s1) [] "a flow that wrote nothing has no chain"
+            Expect.equal (s1.Applied |> List.map (fun a -> a.Key.Item)) [ 10L; 20L; 11L ] "all of them, in order"
+            let s2 = s1 |> write (key 1 12L)
+            Expect.equal (s1.Applied.Length, s2.Applied.Length) (3, 4) "the version that was held did not change when the sink went on"
+        testCase "a key is found among thousands of writes, and a repeated one is not written again" <| fun () ->
+            let l = { Worker = 1; Fence = 1L; Until = 100L }
+            let key i = { Flow = i % 7; Step = i % 13; Epoch = 3L; Item = int64 i }
+            let mutable s = Sink.empty
+            for i in 0 .. 4999 do s <- snd (Sink.write l (key i) ("v" + string i) s)
+            Expect.equal s.Applied.Length 5000 "every key once"
+            let v, again = Sink.write l (key 2500) "other" s
+            Expect.equal v (Already "v2500") "the first answer is given back"
+            Expect.equal again.Applied.Length 5000 "and nothing is written"
+            Expect.equal (Sink.ofFlow 3 s |> List.length) (([ 0 .. 4999 ] |> List.filter (fun i -> i % 7 = 3)).Length) "the chain of a flow holds exactly its own writes"
         testCase "the wait doubles and stops at the cap" <| fun () ->
             let p = Retry.standard
             Expect.equal ([ 1; 2; 3; 4; 5; 6 ] |> List.map (Retry.delay p)) [ 200; 400; 800; 1600; 3200; 5000 ] "200 ms, doubled, up to 5 s"
