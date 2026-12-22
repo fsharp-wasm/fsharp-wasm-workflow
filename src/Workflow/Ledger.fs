@@ -1,5 +1,7 @@
 namespace Workflow
 
+open FSharp.Wasm.Persist
+
 /// A worker's right to act on a flow for a while.  The fence only grows: when a lease is taken over, the new one has a larger fence than any before, and everything that guards a side effect
 /// refuses a smaller one.  That is what stops a worker that was slow, or cut off, from writing after another has taken over.
 type Lease = { Worker: int; Fence: int64; Until: int64 }
@@ -27,8 +29,14 @@ type Key = { Flow: int; Step: int; Epoch: int64; Item: int64 }
 
 type Applied = { Key: Key; Value: string; Fence: int64 }
 
-/// A place that side effects land (a database, a ledger of the ERP, an object store), as the engine sees it: it remembers the highest fence it has seen and what it has applied.
-type Sink = { Highest: int64; Applied: Applied list }
+/// A place that side effects land (a database, a ledger of the ERP, an object store), as the engine sees it: it remembers the highest fence it has seen and what it has applied.  What it has applied is
+/// an event journal of the platform (`Persist.Journal`): a version of it that someone holds stays as it was, and every write is on two chains, the one of its flow and the one of its key, so that
+/// "was this written before" follows the writes of that key and "what was written for this flow" the writes of that flow, and neither scans the journal.
+type Sink =
+    { Highest: int64
+      Log: Journal<Applied> }
+    /// What has landed, in the order it landed.
+    member s.Applied : Applied list = Journal.toArray s.Log |> List.ofArray
 
 type Verdict =
     /// applied now
@@ -40,15 +48,29 @@ type Verdict =
 
 module Sink =
 
-    let empty : Sink = { Highest = 0L; Applied = [] }
+    let empty : Sink = { Highest = 0L; Log = Journal.empty }
+
+    // the two kinds of chain share the journal's key space: the flows are the even keys, the effects the odd ones, so that a chain is never the chain of both
+    let private flowSlot (flow: int) : int = (flow &&& 0x3FFFFFFF) * 2
+
+    /// The key of an effect, folded to a number (the same one under .NET and as WebAssembly GC: whole-number arithmetic that wraps the same way).  Two keys may fold to one number; the chain is then
+    /// searched for the key itself.
+    let private effectSlot (k: Key) : int =
+        let mix (h: int) (x: int64) : int = h * 31 + int x + int (x >>> 32)
+        let h = mix (mix (mix (mix 17 (int64 k.Flow)) (int64 k.Step)) k.Epoch) k.Item
+        ((h &&& 0x3FFFFFFF) * 2) + 1
 
     /// Writes once.  The fence is asked first, so that a worker that lost its lease learns nothing from the answers to keys it has no right to; then the key.
     let write (lease: Lease) (key: Key) (value: string) (s: Sink) : Verdict * Sink =
         if lease.Fence < s.Highest then Stale s.Highest, s
         else
-            match s.Applied |> List.tryFind (fun a -> a.Key = key) with
+            let slot = effectSlot key
+            match Journal.chain slot s.Log |> List.tryFind (fun a -> a.Key = key) with
             | Some a -> Already a.Value, { s with Highest = lease.Fence }
-            | None -> Done, { Highest = lease.Fence; Applied = s.Applied @ [ { Key = key; Value = value; Fence = lease.Fence } ] }
+            | None -> Done, { Highest = lease.Fence; Log = Journal.append [ flowSlot key.Flow; slot ] { Key = key; Value = value; Fence = lease.Fence } s.Log }
+
+    /// What landed for a flow, in the order it landed: the chain of the flow, not the whole journal.
+    let ofFlow (flow: int) (s: Sink) : Applied list = Journal.chain (flowSlot flow) s.Log |> List.rev
 
 /// How often and how soon a step that failed for a reason that may pass is tried again: a delay that doubles, up to a cap, and a limit to the tries after which the item is refused.
 module Retry =
