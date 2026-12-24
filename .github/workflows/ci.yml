@@ -7,7 +7,7 @@ on:
 
 env:
   # the compiler the module is built with (a fsharp-wasm revision; replace by a release binary when there is one)
-  COMPILER_REF: 47421ebb57bb35849960a6448099d7733ec533af
+  COMPILER_REF: 4ff20122aaf161142ee849b2c4ddfb1525cb8799
 
 jobs:
   # The library and the editor under .NET: they build, and their suites pass.
