@@ -2,7 +2,7 @@
 // (`probeX`/`probeY`: the centre of the n-th step, palette entry, tool …; `portX`/`portY`: a port of a step), and what it holds is read from the counts it exports.
 //   bash build/build.sh && node tests/e2e/workflow.mjs          (WORKFLOW_SHOTS=<dir> writes a screenshot of each state)
 import { fileURLToPath } from 'node:url';
-import { serve, launch, checker } from '../../lib/runtime/tests/e2e/lib.mjs';
+import { serve, launch, checker } from '@fsharp-wasm/runtime/testing';
 
 const { server, base } = await serve(fileURLToPath(new URL('../..', import.meta.url)));
 const { check, failures } = checker();

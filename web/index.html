@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Workflow — fsharp-wasm-workflow</title>
-  <script src="../lib/runtime/runtime/frame.js" data-here="Workflow"></script>
+  <script src="../node_modules/@fsharp-wasm/runtime/runtime/frame.js" data-here="Workflow"></script>
   <style>
     /* the bar of the site on top, the canvas in what is left: the page itself never scrolls (a canvas that takes the focus would scroll it, and move what a pointer meant) */
     html, body { margin: 0; height: 100%; overflow: hidden; background: #0f172a; }
@@ -17,8 +17,8 @@
   <canvas id="gfx" tabindex="0" aria-label="Workflow editor canvas"></canvas>
   <p id="status" hidden></p>
   <script type="module">
-    import { boot } from "../lib/runtime/runtime/boot.js";
-    import { mount } from "../lib/runtime/runtime/gfx.js";
+    import { boot } from "../node_modules/@fsharp-wasm/runtime/runtime/boot.js";
+    import { mount } from "../node_modules/@fsharp-wasm/runtime/runtime/gfx.js";
 
     const instance = await boot({ wasm: new URL("../dist/WorkflowApp.wasm", import.meta.url), entry: "start" });
     if (instance) {

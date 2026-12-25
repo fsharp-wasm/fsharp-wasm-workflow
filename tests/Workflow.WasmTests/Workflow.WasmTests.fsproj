@@ -6,7 +6,6 @@
     <LangVersion>preview</LangVersion>
     <NuGetAudit>false</NuGetAudit>
     <NoWarn>$(NoWarn);NU1900;NETSDK1188</NoWarn>
-    <FSHARP_WASM_CORE_DIR Condition="'$(FSHARP_WASM_CORE_DIR)' == ''">$(MSBuildThisFileDirectory)../../lib/fsharp-wasm-core</FSHARP_WASM_CORE_DIR>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Workflow.Tests/Tests.fs" />
@@ -16,6 +15,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Workflow/Workflow.fsproj" />
     <ProjectReference Include="../../src/Workflow.Editor/Workflow.Editor.fsproj" />
-    <ProjectReference Include="../../lib/wasmecto/src/Wasmecto.fsproj" />
+    <PackageReference Include="Wasmecto" />
   </ItemGroup>
 </Project>
