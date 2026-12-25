@@ -43,12 +43,10 @@ the toolbar, tabs, text fields and scroll views are `FSharp.Gui`.
 ## Build and test
 
 ```bash
-git submodule update --init lib/graphics lib/gui lib/runtime lib/fsharp-wasm-core lib/wasmecto
-source build/env.sh
-bash build/test.sh dotnet        # the suites under .NET
+bash build/test.sh dotnet        # the suites under .NET (no submodules: the libraries are NuGet packages, one version in Directory.Build.targets)
 ```
 
-The compiler is not part of this repository: a release binary (`FSHARP_WASM_BIN`) or a checkout (`FSHARP_WASM_DIR`, with `FSHARP_COMPILER` set as the compiler's README describes), and `wasm-tools`.
+The compiler is the .NET tool of `.config/dotnet-tools.json` (restored by the scripts); `wasm-tools` must be on the PATH, and the runner of the WebAssembly suites is `tests/Wasm/run.mjs` of a checkout of fsharp-wasm (`FSHARP_WASM_DIR`).
 
 ```bash
 bash build/test.sh wasm          # the same suites compiled to WebAssembly GC, run in Node

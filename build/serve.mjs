@@ -1,6 +1,6 @@
-// A static file server for the repository root: http://127.0.0.1:8080/web/  (the page imports the glue of lib/runtime and the
+// A static file server for the repository root: http://127.0.0.1:8080/web/  (the page imports the glue of @fsharp-wasm/runtime (node_modules) and the
 // module of dist/).   node build/serve.mjs [port]
-import { serve } from "../lib/runtime/tests/e2e/lib.mjs";
+import { serve } from '@fsharp-wasm/runtime/testing';
 import { fileURLToPath } from "node:url";
 
 const port = Number(process.argv[2] ?? 8080);

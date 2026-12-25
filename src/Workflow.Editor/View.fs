@@ -285,7 +285,7 @@ module View =
                 (fun e ->
                     match e with
                     | PointerDown(p, b) -> send (Msg.Down(p, b)); true
-                    | PointerMove p -> send (Moved p); true
+                    | PointerMove p -> send (Msg.Moved p); true
                     | PointerUp(p, b) -> send (Up(p, b)); true
                     | PointerLeave _ -> send Left; false
                     | Scroll d -> send (Wheel d); true

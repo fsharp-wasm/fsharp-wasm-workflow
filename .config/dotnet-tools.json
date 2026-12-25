@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "isRoot": true,
+  "tools": {
+    "fsharp.wasm.cli": {
+      "version": "0.2.1-preview",
+      "commands": [
+        "fsharp-wasm"
+      ]
+    }
+  }
+}

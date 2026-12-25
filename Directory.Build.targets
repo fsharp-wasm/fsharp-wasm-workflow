@@ -1,0 +1,8 @@
+<Project>
+  <!-- The platform's packages (the libraries of fsharp-wasm-core, -graphics, -gui, -runtime, GlyphAura and Wasmecto) come at one version, FwVersion: a project names a package and no version.
+       To try a change of a layer before it is released: bash <fsharp-wasm-core>/tools/fw/feed.sh, then  dotnet build -p:FwVersion=<what it prints> -p:RestoreAdditionalProjectSources=<feed>. -->
+  <PropertyGroup><FwVersion Condition="'$(FwVersion)' == ''">0.2.1-preview</FwVersion></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Update="FSharp.Wasm.*;FSharp.Graphics.*;FSharp.Gui;FSharp.Gui.*;FSharp.Math;FSharpWasmRuntime;FSharpWasmRuntime.*;GlyphAura;Wasmecto" Version="$(FwVersion)" />
+  </ItemGroup>
+</Project>
