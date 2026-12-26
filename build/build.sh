@@ -23,6 +23,6 @@ dotnet build "$ROOT/src/Workflow.Editor/Workflow.Editor.fsproj" -c Release --nol
 PROJECT="$ROOT/src/Workflow.Browser"
 cd "$ROOT"
 dotnet tool restore > /dev/null
-dotnet fsharp-wasm "$PROJECT" --outDir "$OUT" --noCache
+${FW_WASM:-dotnet fsharp-wasm} "$PROJECT" --outDir "$OUT" --noCache
 wasm-tools validate "$OUT/WorkflowApp.wasm" --features all
 echo "built: $OUT/WorkflowApp.wasm ($(wc -c < "$OUT/WorkflowApp.wasm") bytes)"

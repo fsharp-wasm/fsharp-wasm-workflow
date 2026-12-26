@@ -11,6 +11,6 @@
   },
   "devDependencies": {
     "playwright": "1.59.1",
-    "@fsharp-wasm/runtime": "0.2.1-preview"
+    "@fsharp-wasm/runtime": "0.2.3-preview"
   }
 }
