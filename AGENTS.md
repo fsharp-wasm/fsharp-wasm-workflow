@@ -8,7 +8,7 @@ How we work is written down once, in the compiler repository: **https://github.c
 - Do not write it twice: look for what exists in a lower layer first.
 - **Versions on `main`, the latest state on `develop` and on your disk** (section 16 of the central file, 2026-12-26): this repository names what it builds with by version (the libraries as packages at `FwVersion`, the compiler as the tool of `.config/dotnet-tools.json`, the glue from npm), never by submodule or by a path into a sibling; to work against the latest state of the layers: `eval "$(bash ../fsharp-wasm-core/tools/fw/latest.sh --export)"`. CI has a `pinned` and a `latest` leg, and `main` is decided by the pinned one.
 - Claims are measured and dated; answers to the maintainer are in German; code, comments and commits in English.
-- Nothing outward-facing (deploy, release, pull request, issue) without his go.
+- Nothing outward-facing (deploy, release, issue, secrets) without his go; a push, a pull request and a merge need no go when the checks are green (sections 5 and 17 of the central file).
 
 This repository: the workflow engine of the platform and its editor. The library holds what a flow *is* (the catalogue of steps with typed ports, the graph, the check that a flow can run, the plan, and
 the edits as operations of `FSharp.Wasm.Edit`); the editor draws it on a canvas with the scene graph and `FSharp.Gui`, and reuses `Interact` (viewport, snapping, selection) and `Diagrams.Layered` (the layout)
