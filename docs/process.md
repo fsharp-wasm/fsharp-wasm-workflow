@@ -40,5 +40,5 @@ the host refuses on data before it asks the process, or encodes the case of the 
 
 ## State
 
-Done: library, 18 checks (`tests/Workflow.Tests/ProcessTests.fs`) under .NET and as WebAssembly GC.  Open: the editor draws and runs a process (`Audit.edges` is the interface; `src/Workflow.Editor` belongs to the flow session),
-the package (`release.yml`, dry run only), the consumers: the budget cycle (accounting), `Commerce.Domain.Orders`, the boards of Teach.
+Done: library, 18 checks, `build/pack.sh` and `release.yml` (a run without a version is a dry run; the package was packed locally at 0.0.0-dry.1, 2026-12-31, and carries the sources under `fable/`) (`tests/Workflow.Tests/ProcessTests.fs`) under .NET and as WebAssembly GC.  Open: the editor draws and runs a process (`Audit.edges` is the interface; `src/Workflow.Editor` belongs to the flow session),
+the consumers: the budget cycle (accounting), `Commerce.Domain.Orders`, the boards of Teach.
