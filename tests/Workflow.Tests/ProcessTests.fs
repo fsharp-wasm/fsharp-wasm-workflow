@@ -147,6 +147,7 @@ let reacting : Test =
             let fresh = Journal.since seen j
             Expect.equal (fresh |> Array.map (fun f -> f.To)) [| "approved" |] "what is new"
             Expect.equal (Reaction.matching { Process = Some "budget"; Event = Some "approve"; To = None } (Journal.toArray j) |> Array.length) 1 "a trigger"
+            Expect.equal (Reaction.occurrence (Journal.toArray j).[2]) ("budget.approve", "{\"case\":\"b1\",\"from\":\"in review\",\"to\":\"approved\",\"by\":\"bob\",\"at\":20,\"key\":\"k2\"}") "as an event of the flow engine"
     ]
 
 let audit : Test =

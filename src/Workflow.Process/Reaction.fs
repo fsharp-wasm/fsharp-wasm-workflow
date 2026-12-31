@@ -18,3 +18,11 @@ module Reaction =
 
     /// What is new for a reader that has seen the first `cursor` slots, and where its cursor is now.  The reader keeps the cursor (and acts once per `Key`, which is what makes a restart safe).
     let poll (t: Trigger) (cursor: int) (j: Journal<Fact>) : Fact[] * int = (matching t (Journal.since cursor j), Journal.count j)
+
+    let private q (s: string) : string = "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""
+
+    /// A fact as an event of the flow engine's journal (`Workflow.Occurrence`): the name is `process.event` ("budget.approve", so a flow listens to `budget.approve` or `budget.*`),
+    /// the payload is a JSON object `{case, from, to, by, at, key}`.  Returned as the pair (name, payload) so that this library need not know the engine; the host or the engine's bridge makes the `Occurrence`.
+    let occurrence (f: Fact) : string * string =
+        (f.Process + "." + f.Event,
+         "{\"case\":" + q f.Case + ",\"from\":" + q f.From + ",\"to\":" + q f.To + ",\"by\":" + q f.By + ",\"at\":" + string f.At + ",\"key\":" + q f.Key + "}")

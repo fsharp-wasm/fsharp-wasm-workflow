@@ -27,6 +27,7 @@ page, the editor and the check read the same value.
 - `Case.state` is a **replay** of the facts of the case; `Case.history` is who and when, without what was taken back.
 - `Case.undo`: takes back the last step that counts, by its author or by whom `Undo` names.  It is a fact of its own (nothing is deleted); the effects of the step are the host's to compensate.
 - `Case.due` / `Case.tick`: a timer (`After` ms in a state) raises its event as the system, once per entry into the state.
+- `Reaction.occurrence`: a fact as `(name, payload)` = `("budget.approve", {case, from, to, by, at, key})`, the shape of the engine's `Occurrence` (a flow listens to `budget.approve` or `budget.*`).
 - `Reaction`: others react to the journal.  `Trigger { Process; Event; To }` (each `None` = any) selects the `Stepped` facts; `poll trigger cursor journal` gives the new ones and the new cursor.  A flow of the engine that starts when a
   budget is approved is a `Trigger`; the shape is words only, so the flow engine and a process need not know each other's types.  The reader acts once per `Key`.
 
