@@ -18,6 +18,7 @@ module Cron =
     let private fieldsOf : (string * int * int) list =
         [ "minute", 0, 59; "hour", 0, 23; "day of the month", 1, 31; "month", 1, 12; "weekday", 0, 7 ]
 
+    // A hand scan, not s.Split([| ' '; '\t' |], RemoveEmptyEntries): the compiler does not compile that overload yet (fsharp-wasm#80); the natural form returns when it does.
     let private words (s: string) : string list =
         let flush (word: string) (acc: string list) : string list = if word = "" then acc else word :: acc
         let last, found = s |> Seq.fold (fun (word, acc) c -> if c = ' ' || c = '\t' then "", flush word acc else word + string c, acc) ("", [])
