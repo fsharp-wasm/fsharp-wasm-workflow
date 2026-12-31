@@ -13,10 +13,12 @@
     <Compile Include="Catalogue.fs" />
     <Compile Include="Graph.fs" />
     <Compile Include="Plan.fs" />
+    <Compile Include="Cron.fs" />
     <Compile Include="Check.fs" />
     <Compile Include="Doc.fs" />
     <Compile Include="Ledger.fs" />
     <Compile Include="Run.fs" />
+    <Compile Include="Trigger.fs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Wasm.Edit" />

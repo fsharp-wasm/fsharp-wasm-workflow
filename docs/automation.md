@@ -1,0 +1,33 @@
+# Automation: what n8n has that we have not, and what we do better
+
+2026-12-31. Status of fsharp-wasm-workflow against n8n, the reference for "connect services and run flows". Measured by reading both; nothing here is a benchmark.
+
+## What we have (2026-12-31)
+
+A flow engine and its editor: 18 kinds of step in six groups with typed ports; the check (faults and cautions, in words); the plan; undo; layers; a dry run as a simulator; retries with a growing delay,
+dead letters, an effect once per key, fenced leases, a run that is a pure function. Triggers that run (slice 1): manual, schedule (cron, in whole minutes since the epoch), webhook (path), and an event of the
+journal (`FSharp.Wasm.Persist.Journal`; the process side raises, a flow reacts).
+
+## What n8n has that we have not (yet)
+
+| n8n | here |
+|---|---|
+| 400+ integrations | none: a step's behaviour is the host's. Slice 2 brings HTTP, JSON/data, expression, branch/switch/loop/wait, sub-flow, and ports (email, chat, database) that a host fills |
+| credentials store | none. Slice 3: sealed, `FSharp.Wasm.Accounts`/Vault, never in a flow file |
+| execution history, re-run, pinned data | none. Slice 4: a record per run in the journal; re-run from a step; pin data |
+| a server that runs active flows | none. Slice 5: one run mode for browser, Node and the edge host |
+| code node (JS/Python) | none, and by design (below) |
+| search palette, per-step settings panel, test a step, execution view | palette by group, inspector; the rest is slice 6 |
+
+## What we do better, and why
+
+- **The graph is checked before it runs.** n8n finds a wrong wire, an empty field or a type mismatch when the run fails at three in the morning. Ports are typed, a wire that does not fit is refused while it is
+  drawn, a cron line says "minute: 61 is outside 0-59", and a flow with a fault is not published.
+- **Failure is part of the model, not a node you remember to add.** Retries with a cap, a dead-letter way out, once-per-key effects and fenced leases are in the engine: a replayed webhook does not post an invoice twice.
+  In n8n that is an "Error Trigger" workflow and care.
+- **No arbitrary code.** The "code step" is an expression in the language of `FSharp.Wasm.Formula`: it reads its input and writes its output, nothing else, so a flow file cannot read a disk or a secret, and runs the same
+  in a browser tab. (n8n runs JS in a sandbox that has had escapes.)
+- **One engine everywhere.** The same library runs under .NET and as WebAssembly GC: the editor's dry run, the browser, a server, the edge host. n8n is a Node server; offline in a browser is not a thing there.
+- **Time is a value.** The engine never reads a clock: the host says what happened (`Happening`: a minute passed, a request came, an event was recorded), so a schedule is testable to the minute and a tick delivered
+  twice is one run (the minute is the epoch of the effect).
+- **A person who is no developer can use it** (AGENTS 15): words for faults, a step is a block with a name and one purpose, nothing to install.

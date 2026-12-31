@@ -45,6 +45,8 @@ module Check =
         | Number when not (isCount v) -> [ fault (AtNode n.Id) (name + ": " + p.Label + " must be a whole number.") ]
         | Choice options when not (List.contains v options) -> [ fault (AtNode n.Id) (name + ": " + p.Label + " is not one of " + String.concat ", " options + ".") ]
         | Plain when n.Kind = "schedule" && p.Key = "cron" && fields v <> 5 -> [ fault (AtNode n.Id) (name + ": a cron line has five fields (minute, hour, day, month, weekday).") ]
+        | Plain when n.Kind = "schedule" && p.Key = "cron" -> (match Cron.parse v with Error why -> [ fault (AtNode n.Id) (name + ": " + why) ] | Ok _ -> [])
+        | Plain when n.Kind = "webhook" && p.Key = "path" && not (v.Trim().StartsWith "/") -> [ fault (AtNode n.Id) (name + ": the path starts with a slash, like /hooks/orders.") ]
         | _ -> []
 
     let private ofNode (g: Graph) (n: Node) : Problem list =

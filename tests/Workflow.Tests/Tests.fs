@@ -1,6 +1,7 @@
 module Workflow.Tests.Tests
 
 open FSharp.Wasm.Edit
+open FSharp.Wasm.Persist
 open Wasmecto
 open Workflow
 
@@ -344,4 +345,53 @@ let engine =
             Expect.isTrue (fenced > 0 && repeated > 0) "the run had replays that were fenced and replays that were repeated"
     ]
 
-let suites : Test list = [ catalogue; check; plan; doc; ledger; engine ]
+/// 2027-01-01 00:00 UTC, a Friday, in minutes since the epoch.
+let private t0 : int64 = 29979360L
+
+let triggers =
+    let g = Graph.ofItems [ n 1 "webhook"; n 2 "event"; n 3 "deadletter"; n 4 "schedule"; w 10 1 "out" 3 "in"; w 11 2 "out" 3 "in" ] |> fun g -> { g with Nodes = g.Nodes |> List.map (fun x -> if x.Id = 2 then { x with Params = [ "event", "order.*" ] } elif x.Id = 4 then { x with Params = [ "cron", "*/15 * * * *" ] } else x) }
+    let raised = Raised { Name = "order.created"; Payload = "{\"id\":7}" }
+    testList "Triggers" [
+        testCase "a cron line says what is wrong in words, and finds the next minute it fires" <| fun () ->
+            let msg (l: string) = match Cron.parse l with Error m -> m | Ok _ -> ""
+            Expect.equal (msg "61 * * * *") "minute: 61 is outside 0-59." "out of range"
+            Expect.equal (msg "* * * 13 *") "month: 13 is outside 1-12." "month"
+            Expect.equal (msg "5-1 * * * *") "minute: the range 5-1 runs backwards." "backwards"
+            Expect.isTrue ((msg "x * * * *").Contains "is not a number") "not a number"
+            let at (l: string) (after: int64) = match Cron.parse l with Ok c -> Cron.next c after | Error m -> failwith m
+            Expect.equal (at "*/15 * * * *" t0) (Some(t0 + 15L)) "every quarter hour"
+            Expect.equal (at "0 6 * * 1-5" t0) (Some(t0 + 360L)) "Friday six o'clock"
+            Expect.equal (at "0 6 * * 1-5" (t0 + 360L)) (Some(t0 + 3L * 1440L + 360L)) "the next after a Friday is the Monday"
+            Expect.equal (at "30 8 1 * *" t0) (Some(t0 + 8L * 60L + 30L)) "the first of the month"
+            Expect.equal (at "0 0 30 2 *" t0) None "a day that never comes"
+            Expect.equal (at "0 0 * * 7" t0) (Some(t0 + 2L * 1440L)) "7 is Sunday too"
+        testCase "the check reads the cron line and the path of a hook" <| fun () ->
+            Expect.isTrue (has "outside 0-59" (faults ([ n 1 "schedule" ] |> set 1 "cron" "61 * * * *"))) "cron in words"
+            Expect.isTrue (has "starts with a slash" (faults ([ n 1 "webhook" ] |> set 1 "path" "hooks"))) "path"
+        testCase "a happening starts the triggers it is for, and only those" <| fun () ->
+            Expect.equal (Trigger.startedBy g (Request("/hooks/orders/", "{}"))) [ 1, "{}" ] "a webhook, with or without the last slash"
+            Expect.equal (Trigger.startedBy g (Request("/other", "{}"))) [] "another path"
+            Expect.equal (Trigger.startedBy g raised) [ 2, "{\"id\":7}" ] "an event by its pattern"
+            Expect.equal (Trigger.startedBy g (Raised { Name = "invoice.paid"; Payload = "" })) [] "another event"
+            Expect.equal (Trigger.startedBy g (Tick(t0 + 30L))) [ 4, "{\"at\":" + string (t0 + 30L) + "}" ] "the schedule"
+            Expect.equal (Trigger.startedBy g (Tick(t0 + 31L))) [] "not in this minute"
+        testCase "a run is started by one trigger and the others stay idle, and a thing delivered twice does its effect once" <| fun () ->
+            let runs, sink = Trigger.react Retry.standard ok (lease 1L) 1 5L Sink.empty g raised
+            Expect.equal runs.Length 1 "one run"
+            let r = List.head runs
+            Expect.equal (ran r) [ 2, "out"; 3, "" ] "the event trigger ran, and then what it feeds"
+            Expect.isTrue (r.Events |> List.exists (fun e -> match e with Idle(1, _) -> true | _ -> false)) "the webhook did not"
+            let again, sink2 = Trigger.react Retry.standard ok (lease 1L) 1 5L sink g raised
+            Expect.isTrue ((List.head again).Events |> List.contains (Repeated 3)) "the same event again: nothing is done twice"
+            Expect.equal sink2.Applied.Length 1 "one write"
+        testCase "schedules that came due are found once, as the latest minute, and the journal is read from a cursor" <| fun () ->
+            Expect.equal (Trigger.due g t0 (t0 + 50L)) [ 4, t0 + 45L ] "three quarters went by: one run, at the latest"
+            Expect.equal (Trigger.due g (t0 + 45L) (t0 + 50L)) [] "nothing new"
+            let j = Journal.empty |> Journal.append [ 1 ] { Name = "a"; Payload = "1" } |> Journal.append [ 1 ] { Name = "b"; Payload = "2" }
+            let first, cursor = Trigger.drain 0 j
+            Expect.equal (first |> List.map (fun o -> o.Name)) [ "a"; "b" ] "all of it the first time"
+            let j2 = Journal.append [ 1 ] { Name = "c"; Payload = "3" } j
+            Expect.equal (Trigger.drain cursor j2 |> fst |> List.map (fun o -> o.Name)) [ "c" ] "then what is new"
+    ]
+
+let suites : Test list = [ catalogue; check; plan; doc; ledger; engine; triggers ]
