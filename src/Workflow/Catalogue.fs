@@ -55,6 +55,7 @@ module Catalogue =
         [ make "manual" "Run by hand" Trigger "A person starts the flow." [] [ Port.output "out" "Started" signal ] [] false
           make "schedule" "Schedule" Trigger "Starts the flow by the clock." [] [ Port.output "out" "Fired" signal ] [ text "cron" "Cron" "0 6 * * *" ] false
           make "webhook" "Webhook" Trigger "Starts the flow when a request arrives." [] [ Port.output "out" "Request" doc ] [ text "path" "Path" "/hooks/orders" ] false
+          make "event" "Event" Trigger "Starts the flow when something is recorded in the journal: an order was placed, a process reached a state." [] [ Port.output "out" "Event" doc ] [ text "event" "Event name" "order.created" ] false
           make "telemetry" "Telemetry" Trigger "A live stream from a machine or a sensor." [] [ Port.output "out" "Samples" (PortType.any Tensor) ] [ text "channel" "Channel" "plc/1"; number "rate" "Samples per second" "10" ] false
           make "query" "Query" Connector "Reads rows from a database." [ Port.input "trigger" "Trigger" signal |> Port.optional ] [ Port.output "out" "Rows" (PortType.schema Document Schema.orders) ] [ text "sql" "SQL" "select * from orders" ] false
           make "http" "HTTP request" Connector "Calls a web service; the address and the method are written out, no program runs." [ Port.input "in" "Body" doc ]

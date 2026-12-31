@@ -67,14 +67,16 @@ module Engine =
     /// The way out for an item the step refused: the one for what is refused, or else the one for what failed.
     let private way (s: Spec) (routes: Routing list) : Port option = routes |> List.tryPick (fun r -> s.Outputs |> List.tryFind (fun p -> p.Route = r))
 
-    let private step (policy: Retry.Policy) (behave: Behaviour) (lease: Lease) (flow: int) (epoch: int64) (g: Graph) (start: string) (run: Run) (n: Node) : Run =
+    let private step (policy: Retry.Policy) (behave: Behaviour) (lease: Lease) (flow: int) (epoch: int64) (g: Graph) (fired: int option) (start: string) (run: Run) (n: Node) : Run =
         match Graph.spec n with
         | None -> { run with Events = Stopped(n.Id, "no such kind of step") :: run.Events; Over = true }
         | Some s ->
             let inputs = arrived g run n.Id
             let trigger = Catalogue.isTrigger s
             let quorum = if n.Kind = "join" then (match s.Params |> List.tryFind (fun p -> p.Key = "quorum") with Some p -> (let v = Graph.value n p in if Check.isCount v then int v else 1) | None -> 1) else 1
-            if not trigger && inputs.Length < quorum then
+            if trigger && (match fired with Some id -> id <> n.Id | None -> false) then
+                { run with Events = Idle(n.Id, "another trigger started this run") :: run.Events }
+            elif not trigger && inputs.Length < quorum then
                 { run with Events = Idle(n.Id, (if inputs.IsEmpty then "nothing arrived" else string inputs.Length + " of " + string quorum + " branches arrived")) :: run.Events }
             else
                 let onward = way s [ Onward ]
@@ -99,8 +101,9 @@ module Engine =
                     | Some p -> emit n.Id p.Name why { after with Events = Kept(n.Id, p.Name, why) :: after.Events }
                     | None -> { after with Events = Stopped(n.Id, why) :: after.Events; Over = true }
 
-    /// Runs the flow once: `start` is what the trigger puts out.  A flow with a loop does not run (the check says so before it is published): it is a run that has not begun.
-    let execute (policy: Retry.Policy) (behave: Behaviour) (lease: Lease) (flow: int) (epoch: int64) (sink: Sink) (g: Graph) (start: string) : Run =
+    /// Runs the flow once, started by one trigger (`None`: every trigger puts out `start`, which is how a dry run goes): `start` is what that trigger puts out, and the other triggers stay idle, so a flow
+    /// with a schedule and a webhook runs for the one that fired.  A flow with a loop does not run (the check says so before it is published): it is a run that has not begun.
+    let executeFrom (policy: Retry.Policy) (behave: Behaviour) (lease: Lease) (flow: int) (epoch: int64) (sink: Sink) (g: Graph) (fired: int option) (start: string) : Run =
         let first = { Events = []; Out = []; Sink = sink; WaitedMs = 0; Over = false }
         let order = Plan.order g |> Option.defaultValue []
         let last =
@@ -108,6 +111,10 @@ module Engine =
                 if run.Over then run
                 else
                     match Graph.node g id with
-                    | Some n -> step policy behave lease flow epoch g start run n
+                    | Some n -> step policy behave lease flow epoch g fired start run n
                     | None -> run) first
         { last with Events = List.rev last.Events }
+
+    /// Runs the flow once with every trigger putting out `start`.
+    let execute (policy: Retry.Policy) (behave: Behaviour) (lease: Lease) (flow: int) (epoch: int64) (sink: Sink) (g: Graph) (start: string) : Run =
+        executeFrom policy behave lease flow epoch sink g None start
