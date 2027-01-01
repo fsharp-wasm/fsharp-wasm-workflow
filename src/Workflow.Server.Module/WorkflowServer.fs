@@ -2,7 +2,7 @@
 /// service as one that stays.  A step that has to ask the world is sent by the host (`Host.send`) and the run goes on when the answer comes (`resume`): the webhook is answered when nothing waits any more.
 ///
 /// Until the platform has a sealing API for secrets (fsharp-wasm-core#57) a credential is the value of the key `secret/<name>` of the host's store, put there by whoever runs the host; it is sent as a bearer token.
-/// NOTE: no route asks who is calling: put the service behind the host's own access rules.
+/// Every route but /healthz asks for a token (`Guard`); `tick` is the host's own call and asks for nothing.
 module WorkflowServer
 
 open FSharp.Wasm.Server
@@ -29,8 +29,15 @@ let private send : Api.Sender =
         FSharp.Wasm.Server.Host.send call.Method call.Url headers call.Body (fun answer ->
             deliver (match answer with Ok(status, body) -> Answered(status, body) | Error why -> Unreachable why))
 
+/// The gate of the service: tokens of its own, signed with the key `secret/jwt-key` of the host's store (32 characters or more; like the credentials, in plain text there until there is a sealing API, fsharp-wasm-core#57),
+/// issued by "workflow".  Without a key the service lets no guarded route through.
+let private provider () : FSharp.Wasm.Auth.ITokenProvider =
+    match store.Get "secret/jwt-key" with
+    | Some key when key.Length >= 32 -> FSharp.Wasm.Auth.JwtTokenProvider(System.Text.Encoding.UTF8.GetBytes key, Some "workflow", None, (fun () -> now () / 1000L)) :> FSharp.Wasm.Auth.ITokenProvider
+    | _ -> Guard.unkeyed
+
 [<CompiledName("handle")>]
-let handle () : unit = FSharp.Wasm.Server.Host.serve (Api.serve world worker now store send)
+let handle () : unit = FSharp.Wasm.Server.Host.serve (Guard.guarded (provider ()) (Api.serve world worker now store send))
 
 /// The answer to a request that was sent (what the host calls with its number).
 [<CompiledName("resume")>]

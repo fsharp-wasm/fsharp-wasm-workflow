@@ -1,6 +1,7 @@
 module Workflow.Tests.ApiTests
 
 open FSharp.Wasm.Data
+open FSharp.Wasm.Auth
 open FSharp.Wasm.Server
 open Wasmecto
 open Workflow
@@ -70,4 +71,47 @@ let waiting =
             Expect.isTrue ((text (Api.route host 1 3000L store { Method = "GET"; Path = "/api/runs"; Query = [ "flow", "1" ]; Headers = []; Body = "" })).Contains "42") "the history holds what came"
     ]
 
-let suites : Test list = [ api; waiting ]
+let guard =
+    let key = System.Text.Encoding.UTF8.GetBytes "0123456789abcdef0123456789abcdef"
+    let now = ref 1000L
+    let tokens = JwtTokenProvider(key, Some "workflow", None, (fun () -> now.Value))
+    let provider = tokens :> ITokenProvider
+    let token (roles: string) (expires: int64) : string =
+        provider.Generate(TokenPayload("ana", Map [ "role", roles ], 1000L, expires, Some "workflow", "t1"))
+    let req (m: string) (path: string) (headers: (string * string) list) : Request = { Method = m; Path = path; Query = []; Headers = headers; Body = "" }
+    let bearer (t: string) = [ "authorization", "Bearer " + t ]
+    let answer (provider: ITokenProvider) (r: Request) : int =
+        let seen = ResizeArray<int>()
+        Guard.guarded provider (fun _ reply -> reply { Status = 200; Headers = []; Body = Text "served" }) r (fun resp -> seen.Add resp.Status)
+        seen.[0]
+    testList "The guard" [
+        testCase "the health check is open, every other route asks for a token, and a token that does not verify is refused" <| fun () ->
+            Expect.equal (answer provider (req "GET" "/healthz" [])) 200 "health is open"
+            Expect.equal (answer provider (req "GET" "/api/flows" [])) 401 "no token"
+            Expect.equal (answer provider (req "POST" "/hooks/orders" [])) 401 "a webhook asks too"
+            Expect.equal (answer provider (req "GET" "/api/flows" (bearer "not.a.token"))) 401 "a token that does not verify"
+            let forged = JwtTokenProvider(System.Text.Encoding.UTF8.GetBytes "another key another key another!!", Some "workflow", None, (fun () -> now.Value)) :> ITokenProvider
+            Expect.equal (answer provider (req "GET" "/api/flows" (bearer (forged.Generate(TokenPayload("ana", Map [ "role", "admin" ], 1000L, 9000L, Some "workflow", "t2")))))) 401 "one that another key signed, whatever it says"
+            Expect.equal (answer provider (req "GET" "/api/flows" (bearer (token "admin" 1500L)))) 200 "a good one"
+            now.Value <- 2000L
+            Expect.equal (answer provider (req "GET" "/api/flows" (bearer (token "admin" 1500L)))) 401 "and the same when it has run out"
+            now.Value <- 1000L
+        testCase "a role opens its routes and no others; admin opens all" <| fun () ->
+            let as_ (roles: string) (m: string) (path: string) = answer provider (req m path (bearer (token roles 9000L)))
+            Expect.equal (as_ "flows.read" "GET" "/api/flows") 200 "read may read"
+            Expect.equal (as_ "flows.read" "GET" "/api/runs") 200 "and read runs"
+            Expect.equal (as_ "flows.read" "PUT" "/api/flows/1") 403 "but not publish"
+            Expect.equal (as_ "flows.write" "PUT" "/api/flows/1") 200 "write may publish"
+            Expect.equal (as_ "flows.write" "POST" "/hooks/x") 403 "but not call a webhook"
+            Expect.equal (as_ "hooks.call" "POST" "/hooks/x") 200 "the caller of hooks may"
+            Expect.equal (as_ "hooks.call" "POST" "/api/tick") 403 "but not move the clock"
+            Expect.equal (as_ "flows.run" "POST" "/api/tick") 200 "run may"
+            Expect.equal (as_ "admin" "PUT" "/api/flows/1") 200 "admin may publish"
+            Expect.equal (as_ "admin" "POST" "/hooks/x") 200 "and call"
+        testCase "a service without a key lets nothing guarded through" <| fun () ->
+            Expect.equal (answer Guard.unkeyed (req "GET" "/api/flows" (bearer (token "admin" 9000L)))) 401 "even a token that would have been good"
+            Expect.equal (answer Guard.unkeyed (req "GET" "/healthz" [])) 200 "health only"
+            Expect.equal (answer Guard.unkeyed (req "GET" "/nothing" [])) 200 "a path the service does not have is the service's 404, not the gate's"
+    ]
+
+let suites : Test list = [ api; waiting; guard ]

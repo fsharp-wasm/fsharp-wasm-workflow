@@ -11,11 +11,13 @@
   <ItemGroup>
     <Compile Include="Codec.fs" />
     <Compile Include="Api.fs" />
+    <Compile Include="Guard.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Workflow.Server/Workflow.Server.fsproj" />
     <PackageReference Include="FSharp.Wasm.Server" />
     <PackageReference Include="FSharp.Wasm.Server.Host" />
     <PackageReference Include="FSharp.Wasm.Persist" />
+    <PackageReference Include="FSharp.Wasm.Auth" />
   </ItemGroup>
 </Project>

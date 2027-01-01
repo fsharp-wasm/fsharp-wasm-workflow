@@ -17,7 +17,8 @@ All notable changes to this project are documented here.  Cut into a section per
 - `Reaction` (triggers and polling over the journal; `occurrence` gives a fact as an event name and JSON payload for the flow engine) and `Audit` (unreachable state, unhandled event, dead end, trap, ambiguity, lost timer; `edges`, `problems`, `outline` for the editor).
 - `build/pack.sh`, `Directory.Build.props` and `release.yml` (a run without a version is a dry run).
 - Characterisation of three state machines: the forecast's budget cycle, the shop's order status, and a finding on the boards of Teach (not a state machine).
+- 2027-01-01: the guard of the service (`Guard`, on `FSharp.Wasm.Auth`): every route but `/healthz` needs a token of the service's own with the role of the route (`flows.read`, `flows.write`, `flows.run`, `hooks.call`) or `admin`; 401 for a token that is missing, expired or signed with another key, 403 for a role that does not fit; no key, no service.
 ### Changed
 - 2027-01-01: the flow file format moved from the editor to the library (`FlowFile`); `Persist` of the editor is an alias. The step `http` takes an optional `trigger` input.
 ### Known gaps
-- No route of the service asks who is calling; a credential is the key `secret/<name>` of the host's store until fsharp-wasm-core#57. `loop` over the steps, sub-flows and the ports for email, chat and database are not built.
+- Every route but the health check of the service asks for a token (roles, `Guard`); a credential is the key `secret/<name>` of the host's store until fsharp-wasm-core#57. `loop` over the steps, sub-flows and the ports for email, chat and database are not built.
