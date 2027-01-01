@@ -1,6 +1,6 @@
 # Process: business logic as data
 
-`FSharp.Wasm.Workflow.Process` (`src/Workflow.Process`). Dated 2026-12-31; the numbers below were measured that day (97 of 97 checks, .NET and as WebAssembly GC). Issue: fsharp-wasm-workflow#12.
+`FSharp.Wasm.Workflow.Process` (`src/Workflow.Process`). Dated 2026-12-31; the numbers below were measured that day (105 of 105 checks, .NET and as WebAssembly GC). Issue: fsharp-wasm-workflow#12.
 
 Three applications wrote a state machine for the same thing (the order status of the shop, the budget cycle of the forecast, the boards of Teach). A process is that, once: **states, events and transitions as data**, so that a
 page, the editor and the check read the same value.
@@ -9,7 +9,7 @@ page, the editor and the check read the same value.
 
 | | |
 | --- | --- |
-| `Process<'s,'e,'r,'x>` | `States`, `Events`, `Start`, `Final`, `Transitions`, `Timers`, `Undo`, and the names (`StateName`, `EventName`, `RoleName`, `EffectName`) that the words and the journal use |
+| `Process<'s,'e,'r,'x>` | `States`, `Events`, `Start`, `Final`, `Frozen` (the host refuses changes of the data there), `Transitions`, `Timers`, `Undo`, and the names (`StateName`, `EventName`, `RoleName`, `EffectName`) that the words and the journal use |
 | `Transition` | `From`, `On`, `To`, `Who`, `Effects` (data the host carries out), `Says` (the button) |
 | `Who` | `Anyone`, `Roles [..]` (the roles of the application's `FSharp.Wasm.Accounts.Policy`: any `'r`), `Condition(words, actor -> bool)` ("someone other than the author") |
 | `Process.step p state event actor` | `Ok (state, effects)` or a `Refusal { Kind; Words }`: `Ended`, `NoWay`, `NotYou`; the words say who may |
@@ -21,13 +21,13 @@ page, the editor and the check read the same value.
 ## The event system: one journal
 
 `Case` runs a process on **one `Persist.Journal<Fact>`** (the same type of journal the workflow sink, the SCADA historian and the shop outbox use; one journal value holds the facts of every process).  A `Fact` is words and numbers only:
-`Process, Case, Key, Kind (Opened | Stepped | Undone), Event, From, To, By, At, Effects`.  `At` is given by the caller: the library reads no clock.
+`Process, Case, Key, Kind (Opened | Stepped | Undone), Event, From, To, By, At, Note, Effects`.  `At` is given by the caller: the library reads no clock.
 
-- `Case.openCase`, `Case.apply p case key event actor at journal`: a refused step appends nothing; **the same `key` twice is one fact** (`Outcome.Repeat`).
+- `Case.openCase`, `Case.apply p case key event actor at journal` (`applyWith` adds a note): a refused step appends nothing; **the same `key` twice is one fact** (`Outcome.Repeat`).
 - `Case.state` is a **replay** of the facts of the case; `Case.history` is who and when, without what was taken back.
 - `Case.undo`: takes back the last step that counts, by its author or by whom `Undo` names.  It is a fact of its own (nothing is deleted); the effects of the step are the host's to compensate.
 - `Case.due` / `Case.tick`: a timer (`After` ms in a state) raises its event as the system, once per entry into the state.
-- `Reaction.occurrence`: a fact as `(name, payload)` = `("budget.approve", {case, from, to, by, at, key})`, the shape of the engine's `Occurrence` (a flow listens to `budget.approve` or `budget.*`).
+- `Reaction.occurrence`: a fact as `(name, payload)` = `("budget.approve", {case, from, to, by, at, key, note})`, the shape of the engine's `Occurrence` (a flow listens to `budget.approve` or `budget.*`).
 - `Reaction`: others react to the journal.  `Trigger { Process; Event; To }` (each `None` = any) selects the `Stepped` facts; `poll trigger cursor journal` gives the new ones and the new cursor.  A flow of the engine that starts when a
   budget is approved is a `Trigger`; the shape is words only, so the flow engine and a process need not know each other's types.  The reader acts once per `Key`.
 
@@ -40,5 +40,5 @@ the host refuses on data before it asks the process, or encodes the case of the 
 
 ## State
 
-Done: library, 18 checks, `build/pack.sh` and `release.yml` (a run without a version is a dry run; the package was packed locally at 0.0.0-dry.1, 2026-12-31, and carries the sources under `fable/`) (`tests/Workflow.Tests/ProcessTests.fs`) under .NET and as WebAssembly GC.  Open: the editor draws and runs a process (`Audit.edges` is the interface; `src/Workflow.Editor` belongs to the flow session),
+Done: library, the checks, `build/pack.sh` and `release.yml` (a run without a version is a dry run; the package was packed locally at 0.0.0-dry.1, 2026-12-31, and carries the sources under `fable/`) (`tests/Workflow.Tests/ProcessTests.fs`) under .NET and as WebAssembly GC.  Open: the editor draws and runs a process (`Audit.edges` is the interface; `src/Workflow.Editor` belongs to the flow session),
 the consumers: the budget cycle (accounting), `Commerce.Domain.Orders`, the boards of Teach.

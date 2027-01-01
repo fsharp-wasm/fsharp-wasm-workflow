@@ -22,7 +22,7 @@ module Reaction =
     let private q (s: string) : string = "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""
 
     /// A fact as an event of the flow engine's journal (`Workflow.Occurrence`): the name is `process.event` ("budget.approve", so a flow listens to `budget.approve` or `budget.*`),
-    /// the payload is a JSON object `{case, from, to, by, at, key}`.  Returned as the pair (name, payload) so that this library need not know the engine; the host or the engine's bridge makes the `Occurrence`.
+    /// the payload is a JSON object `{case, from, to, by, at, key, note}`.  Returned as the pair (name, payload) so that this library need not know the engine; the host or the engine's bridge makes the `Occurrence`.
     let occurrence (f: Fact) : string * string =
         (f.Process + "." + f.Event,
-         "{\"case\":" + q f.Case + ",\"from\":" + q f.From + ",\"to\":" + q f.To + ",\"by\":" + q f.By + ",\"at\":" + string f.At + ",\"key\":" + q f.Key + "}")
+         "{\"case\":" + q f.Case + ",\"from\":" + q f.From + ",\"to\":" + q f.To + ",\"by\":" + q f.By + ",\"at\":" + string f.At + ",\"key\":" + q f.Key + ",\"note\":" + q f.Note + "}")
