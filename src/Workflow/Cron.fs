@@ -1,5 +1,7 @@
 namespace Workflow
 
+open FSharp.Wasm.Data
+
 /// A cron line as a value: for each of the five fields the numbers it allows.  Time is whole minutes since 1970-01-01 00:00 UTC, so that a schedule is the same on a server, on the edge and in a
 /// browser, whatever the clock's zone is (a flow that must run at six in Berlin says so in its own hours, the host does not guess).
 type Cron =
@@ -72,23 +74,11 @@ module Cron =
                 | _ -> Error "A cron line has five fields (minute, hour, day, month, weekday)."
         | _ -> Error "A cron line has five fields (minute, hour, day, month, weekday)."
 
-    /// The calendar date of a day number (days since 1970-01-01): year, month, day (Hinnant's civil-from-days, whole numbers only).
-    let private civil (days: int64) : int * int * int =
-        let z = days + 719468L
-        let era = (if z >= 0L then z else z - 146096L) / 146097L
-        let doe = z - era * 146097L
-        let yoe = (doe - doe / 1460L + doe / 36524L - doe / 146096L) / 365L
-        let doy = doe - (365L * yoe + yoe / 4L - yoe / 100L)
-        let mp = (5L * doy + 2L) / 153L
-        let d = doy - (153L * mp + 2L) / 5L + 1L
-        let m = if mp < 10L then mp + 3L else mp - 9L
-        int (yoe + era * 400L + (if m <= 2L then 1L else 0L)), int m, int d
-
-    /// Sunday is 0, as in cron; 1970-01-01 was a Thursday.
-    let private weekday (days: int64) : int = int (((days + 4L) % 7L + 7L) % 7L)
+    /// Sunday is 0, as in cron; `Dates.weekday` counts from Monday.
+    let private weekday (days: int64) : int = (Dates.weekday (int days) + 1) % 7
 
     let private dayMatches (c: Cron) (days: int64) : bool =
-        let _, mo, d = civil days
+        let _, mo, d = Dates.civil (int days)
         let byDay = List.contains d c.Days
         let byWeek = List.contains (weekday days) c.Weekdays
         List.contains mo c.Months && (if c.AnyDay || c.AnyWeekday then byDay && byWeek else byDay || byWeek)

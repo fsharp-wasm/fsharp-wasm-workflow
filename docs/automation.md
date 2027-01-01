@@ -13,7 +13,7 @@ journal (`FSharp.Wasm.Persist.Journal`; the process side raises, a flow reacts).
 | n8n | here |
 |---|---|
 | 400+ integrations | `Workflow.Connectors` (2027-01-01): HTTP through a host port, JSON fields, formula step, if. Still to come: switch/loop/wait, error branch, sub-flow, text/date helpers, ports for email, chat, database |
-| credentials store | none. Slice 3: sealed, `FSharp.Wasm.Accounts`/Vault, never in a flow file |
+| credentials store | a step names a credential; the host opens it (vault of `FSharp.Wasm.Accounts` in a browser, secrets of the edge on a server) for the one call. The flow file holds the name only; a password in an address is a fault. Not yet: a screen to save credentials |
 | execution history, re-run, pinned data | none. Slice 4: a record per run in the journal; re-run from a step; pin data |
 | a server that runs active flows | none. Slice 5: one run mode for browser, Node and the edge host |
 | code node (JS/Python) | none, and by design (below) |

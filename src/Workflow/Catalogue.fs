@@ -45,6 +45,9 @@ module Catalogue =
     let private number (key: string) (label: string) (def: string) : Param = { Key = key; Label = label; Kind = Number; Default = def; Required = true }
     let private choice (key: string) (label: string) (options: string list) : Param = { Key = key; Label = label; Kind = Choice options; Default = List.head options; Required = true }
 
+    /// A setting that may stay empty.
+    let private optional (key: string) (label: string) : Param = { Key = key; Label = label; Kind = Plain; Default = ""; Required = false }
+
     let private doc : PortType = PortType.any Document
     let private signal : PortType = PortType.any Signal
 
@@ -59,7 +62,7 @@ module Catalogue =
           make "telemetry" "Telemetry" Trigger "A live stream from a machine or a sensor." [] [ Port.output "out" "Samples" (PortType.any Tensor) ] [ text "channel" "Channel" "plc/1"; number "rate" "Samples per second" "10" ] false
           make "query" "Query" Connector "Reads rows from a database." [ Port.input "trigger" "Trigger" signal |> Port.optional ] [ Port.output "out" "Rows" (PortType.schema Document Schema.orders) ] [ text "sql" "SQL" "select * from orders" ] false
           make "http" "HTTP request" Connector "Calls a web service; the address and the method are written out, no program runs." [ Port.input "in" "Body" doc ]
-               [ Port.output "out" "Answer" doc; Port.output "dead" "Refused" doc |> Port.via Quarantined ] [ choice "method" "Method" [ "POST"; "GET"; "PUT" ]; text "url" "URL" "https://" ] true
+               [ Port.output "out" "Answer" doc; Port.output "dead" "Refused" doc |> Port.via Quarantined ] [ choice "method" "Method" [ "POST"; "GET"; "PUT" ]; text "url" "URL" "https://"; optional "credential" "Credential (its name)" ] true
           make "erp" "Post invoices" Connector "Commits invoices to the ERP, once per invoice." [ Port.input "in" "Invoices" (PortType.schema Document Schema.invoice) ]
                [ Port.output "out" "Posted" signal; Port.output "dead" "Rejected" doc |> Port.via Quarantined ] [ text "system" "System" "erp" ] true
           make "notify" "Notify" Sink "Sends a message." [ Port.input "in" "Message" doc ] [] [ choice "channel" "Channel" [ "email"; "chat" ]; text "to" "To" "ops" ] true

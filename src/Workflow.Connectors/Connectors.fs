@@ -5,7 +5,8 @@ open FSharp.Wasm.Formula
 open Workflow
 
 /// A request the host is asked to make.
-type HttpCall = { Method: string; Url: string; Body: string }
+/// `Secret` is what the credential named in the step is worth, handed to the host for this one call and nowhere else: it is in no payload, no event and no flow file.
+type HttpCall = { Method: string; Url: string; Body: string; Secret: string }
 
 /// What came of it: an answer (whatever its status), or no answer at all (the host could not reach the service).
 type HttpAnswer =
@@ -16,11 +17,13 @@ type HttpAnswer =
 /// it answers `None` for a step it does not serve, and the engine then refuses that step with a reason, it never pretends.
 type Host =
     { Http: HttpCall -> HttpAnswer
+      /// The secret of a credential by its name (the host opens it from its sealed store: the vault of `FSharp.Wasm.Accounts` in a browser, the edge's secrets on a server), or `None` where it is not there.
+      Secret: string -> string option
       Other: Node -> string -> Outcome option }
 
 module Host =
     /// A host that reaches nothing: every request is unreachable, and no other kind is served.  The dry run and the tests start from it.
-    let none : Host = { Http = (fun _ -> Unreachable "no network"); Other = (fun _ _ -> None) }
+    let none : Host = { Http = (fun _ -> Unreachable "no network"); Secret = (fun _ -> None); Other = (fun _ _ -> None) }
 
 module Connectors =
 
@@ -72,11 +75,18 @@ module Connectors =
 
     /// A request: success goes on, a status that may pass (too many requests, the server's fault) or no answer is tried again, any other refusal is kept.
     let private http (host: Host) (n: Node) (body: string) : Outcome =
-        match host.Http { Method = Graph.setting n "method"; Url = Graph.setting n "url"; Body = body } with
-        | Answered(s, b) when s >= 200 && s < 300 -> Output b
-        | Answered(s, b) when s = 429 || s >= 500 -> Again("the service answered " + string s)
-        | Answered(s, b) -> Refused("the service answered " + string s + ": " + b)
-        | Unreachable why -> Again why
+        let name = Graph.setting n "credential"
+        let call (secret: string) : Outcome =
+            match host.Http { Method = Graph.setting n "method"; Url = Graph.setting n "url"; Body = body; Secret = secret } with
+            | Answered(s, b) when s >= 200 && s < 300 -> Output b
+            | Answered(s, _) when s = 429 || s >= 500 -> Again("the service answered " + string s)
+            | Answered(s, b) -> Refused("the service answered " + string s + ": " + b)
+            | Unreachable why -> Again why
+        if name = "" then call ""
+        else
+            match host.Secret name with
+            | Some secret -> call secret
+            | None -> Refused("the credential " + name + " is not on this host")
 
     /// The behaviour of the steps that this library knows (fields, formula, branch, HTTP), and the host's for the rest.
     let behave (host: Host) : Engine.Behaviour =

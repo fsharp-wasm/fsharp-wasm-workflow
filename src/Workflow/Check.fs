@@ -46,6 +46,8 @@ module Check =
         | Choice options when not (List.contains v options) -> [ fault (AtNode n.Id) (name + ": " + p.Label + " is not one of " + String.concat ", " options + ".") ]
         | Plain when n.Kind = "schedule" && p.Key = "cron" && fields v <> 5 -> [ fault (AtNode n.Id) (name + ": a cron line has five fields (minute, hour, day, month, weekday).") ]
         | Plain when n.Kind = "schedule" && p.Key = "cron" -> (match Cron.parse v with Error why -> [ fault (AtNode n.Id) (name + ": " + why) ] | Ok _ -> [])
+        | Plain when n.Kind = "http" && p.Key = "url" && (let after = (let i = v.IndexOf "://" in if i < 0 then "" else v.Substring(i + 3)) in (after.Split('/').[0]).Contains "@" || v.Contains "token=" || v.Contains "key=") ->
+            [ fault (AtNode n.Id) (name + ": a password or a key does not belong in the address; save it as a credential and name it in " + "Credential.") ]
         | Plain when n.Kind = "webhook" && p.Key = "path" && not (v.Trim().StartsWith "/") -> [ fault (AtNode n.Id) (name + ": the path starts with a slash, like /hooks/orders.") ]
         | _ -> []
 

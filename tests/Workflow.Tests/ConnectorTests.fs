@@ -39,6 +39,19 @@ let connectors =
             Expect.equal (out 3 refused) None "nothing reached the end"
             Expect.isTrue (refused.Events |> List.exists (fun e -> match e with Kept(2, "dead", _) -> true | _ -> false)) "the refusal was kept"
             Expect.isTrue ((run Host.none flow "{}").Events |> List.exists (fun e -> match e with Kept(2, _, why) -> why.Contains "3 tries" | _ -> false)) "no network: tried three times, then kept"
+        testCase "a credential is named in the step, opened by the host for the one call, and a secret in the address is a fault" <| fun () ->
+            let flow = [ n 1 "manual" []; n 2 "http" [ "url", "https://x/y"; "credential", "crm" ]; w 10 1 "out" 2 "in" ]
+            let mutable seen = ""
+            let host = { Host.none with Http = (fun c -> seen <- c.Secret; Answered(200, "{}")); Secret = fun name -> if name = "crm" then Some "s3cret" else None }
+            let r = run host flow "{}"
+            Expect.equal seen "s3cret" "the host got the secret for the call"
+            let words (e: Event) = match e with Tried(_, _, _, why) | Kept(_, _, why) | Stopped(_, why) | Idle(_, why) -> why | _ -> ""
+            let shown = (r.Events |> List.map words) @ (r.Out |> List.map (fun (_, _, v) -> v))
+            Expect.isFalse (shown |> List.exists (fun t -> t.Contains "s3cret")) "and it is in no event and no output"
+            let missing = run Host.none flow "{}"
+            Expect.isTrue (missing.Events |> List.exists (fun e -> match e with Kept(2, _, why) -> why.Contains "credential crm is not on this host" | _ -> false)) "kept with the reason, and not tried again"
+            let bad = Check.run (Graph.ofItems [ n 1 "manual" []; n 2 "http" [ "url", "https://me:pw@x/y" ]; w 10 1 "out" 2 "in" ])
+            Expect.isTrue (bad |> List.exists (fun p -> p.Text.Contains "does not belong in the address")) "in the address"
         testCase "a kind that the host does not serve is refused with a reason" <| fun () ->
             let r = run Host.none [ n 1 "manual" []; n 2 "notify" []; w 10 1 "out" 2 "in" ] "{}"
             Expect.isTrue (r.Events |> List.exists (fun e -> match e with Stopped(2, why) -> why.Contains "no connector for notify" | _ -> false)) "said"
