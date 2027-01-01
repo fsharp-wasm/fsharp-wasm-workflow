@@ -3,8 +3,8 @@ namespace Workflow.Connectors
 open FSharp.Wasm.Data
 open FSharp.Wasm.Formula
 
-/// The functions that a formula step has besides those of a spreadsheet: text and dates, the things a flow does to a record.  They are `Env.Custom` of the formula language, so that one language serves the
-/// sheet and the flow; a candidate for FSharp.Wasm.Formula itself, where a spreadsheet would use them as well.  Whole days are counted from 1970-01-01 as in `FSharp.Wasm.Data.Dates`.
+/// The functions that a formula step has besides those of a spreadsheet: dates (the text functions are FSharp.Wasm.Formula's own since 0.2.9).  They are `Env.Custom` of the formula language, so that one
+/// language serves the sheet and the flow.  Whole days are counted from 1970-01-01 as in `FSharp.Wasm.Data.Dates`.
 module Helpers =
 
     let private text (v: Value) : string = Value.toText v
@@ -26,14 +26,6 @@ module Helpers =
     /// The function of this name, or `None` (and the formula says #NAME?).
     let custom (name: string) : (Value[] -> Value) option =
         match name with
-        | "UPPER" -> ofArgs 1 (fun a -> Value.Text((text a.[0]).ToUpperInvariant()))
-        | "LOWER" -> ofArgs 1 (fun a -> Value.Text((text a.[0]).ToLowerInvariant()))
-        | "TRIM" -> ofArgs 1 (fun a -> Value.Text((text a.[0]).Trim()))
-        | "LEN" -> ofArgs 1 (fun a -> Value.Number(float (text a.[0]).Length))
-        | "LEFT" -> ofArgs 2 (fun a -> match whole a.[1] with Some n when n >= 0 -> (let t = text a.[0] in Value.Text(t.Substring(0, min n t.Length))) | _ -> wrong)
-        | "RIGHT" -> ofArgs 2 (fun a -> match whole a.[1] with Some n when n >= 0 -> (let t = text a.[0] in Value.Text(t.Substring(t.Length - min n t.Length))) | _ -> wrong)
-        | "SUBSTITUTE" -> ofArgs 3 (fun a -> if (text a.[1]) = "" then a.[0] else Value.Text((text a.[0]).Replace(text a.[1], text a.[2])))
-        | "CONTAINS" -> ofArgs 2 (fun a -> Value.Logical((text a.[0]).Contains(text a.[1])))
         // dates: a text like 2027-01-31 or a day number, and the day number or the text that comes out
         | "DATEVALUE" -> ofArgs 1 (fun a -> match Dates.tryParse (text a.[0]) with Some d -> Value.Number(float d) | None -> wrong)
         | "DATETEXT" -> ofArgs 1 (fun a -> match day a.[0] with Some d -> Value.Text(Dates.iso d) | None -> wrong)
