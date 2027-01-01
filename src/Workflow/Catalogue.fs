@@ -67,13 +67,19 @@ module Catalogue =
                [ Port.output "out" "Posted" signal; Port.output "dead" "Rejected" doc |> Port.via Quarantined ] [ text "system" "System" "erp" ] true
           make "notify" "Notify" Sink "Sends a message." [ Port.input "in" "Message" doc ] [] [ choice "channel" "Channel" [ "email"; "chat" ]; text "to" "To" "ops" ] true
           make "if" "If" Logic "Sends each item one way or the other." [ Port.input "in" "Items" doc ] [ Port.output "then" "Yes" doc; Port.output "else" "No" doc ] [ text "field" "Field" "status"; text "equals" "Equals" "paid" ] false
+          make "switch" "Switch" Logic "Sends each item the way its field says: up to three cases, and a way for the rest." [ Port.input "in" "Items" doc ]
+               [ Port.output "a" "Case A" doc; Port.output "b" "Case B" doc; Port.output "c" "Case C" doc; Port.output "other" "Other" doc ]
+               [ text "field" "Field" "status"; text "a" "Case A equals" "paid"; text "b" "Case B equals" "open"; optional "c" "Case C equals" ] false
+          make "list" "List" Data "Works on a list in the item: works out a field for each entry, keeps the entries a formula accepts, or counts them." [ Port.input "in" "Item" doc ]
+               [ Port.output "out" "Item" doc; Port.output "dead" "Failed" doc |> Port.via Quarantined ]
+               [ choice "op" "Do" [ "map"; "filter"; "count" ]; text "path" "List" "lines"; text "formula" "Formula (for each entry)" "=price*quantity"; text "into" "Field" "total" ] false
           make "join" "Join" Logic "Waits for its branches: it goes on when the quorum has arrived." [ Port.input "in" "Branches" doc |> Port.many ] [ Port.output "out" "Together" doc ] [ number "quorum" "Branches needed" "2" ] false
           make "approval" "Approval" Logic "Holds the flow until a person decides." [ Port.input "in" "To decide" doc ]
                [ Port.output "approved" "Approved" doc; Port.output "rejected" "Rejected" doc |> Port.via Failed ] [ text "approvers" "Approvers" "finance" ] false
           make "transform" "Transform" Data "A short program in a sandbox: it may read its input and write its output, nothing else." [ Port.input "in" "Input" doc ] [ Port.output "out" "Output" doc ] [ text "script" "Script" "return input" ] false
-          make "expression" "Formula" Data "Works out a value from the fields of the item with a formula (like a spreadsheet's), and writes it into a field." [ Port.input "in" "Item" doc ] [ Port.output "out" "Item" doc ]
+          make "expression" "Formula" Data "Works out a value from the fields of the item with a formula (like a spreadsheet's), and writes it into a field." [ Port.input "in" "Item" doc ] [ Port.output "out" "Item" doc; Port.output "dead" "Failed" doc |> Port.via Quarantined ]
                [ text "formula" "Formula" "=price*quantity"; text "into" "Field" "total" ] false
-          make "json" "Fields" Data "Reads a field, sets a field or merges another object into the item." [ Port.input "in" "Item" doc ] [ Port.output "out" "Result" doc ]
+          make "json" "Fields" Data "Reads a field, sets a field or merges another object into the item." [ Port.input "in" "Item" doc ] [ Port.output "out" "Result" doc; Port.output "dead" "Failed" doc |> Port.via Quarantined ]
                [ choice "op" "Do" [ "get"; "set"; "merge" ]; text "path" "Field" "customer.name"; text "value" "Value (JSON)" "\"\"" ] false
           make "invoice" "Make invoices" Data "Turns order rows into invoices." [ Port.input "in" "Orders" (PortType.schema Document Schema.orders) ] [ Port.output "out" "Invoices" (PortType.schema Document Schema.invoice) ] [] false
           make "kpi" "Key figures" Data "Folds a stream into figures for a window." [ Port.input "in" "Samples" (PortType.any Tensor) ] [ Port.output "out" "Figures" (PortType.schema Document Schema.kpi) ] [ number "window" "Window, seconds" "60" ] false

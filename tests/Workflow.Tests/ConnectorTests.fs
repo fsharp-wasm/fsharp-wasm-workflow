@@ -1,5 +1,6 @@
 module Workflow.Tests.ConnectorTests
 
+open FSharp.Wasm.Data
 open Wasmecto
 open Workflow
 open Workflow.Connectors
@@ -18,13 +19,37 @@ let connectors =
             let r = run Host.none flow "{\"price\":2.5,\"quantity\":4}"
             Expect.equal (out 2 r) (Some "{\"price\":2.5,\"quantity\":4,\"total\":10}") "total is 10"
             let bad = run Host.none [ n 1 "manual" []; n 2 "expression" [ "formula", "=nope+1" ]; w 10 1 "out" 2 "in" ] "{}"
-            Expect.isTrue (bad.Events |> List.exists (fun e -> match e with Stopped(2, why) -> why.Contains "#NAME?" | _ -> false)) "an unknown field is said in words"
+            Expect.isTrue (bad.Events |> List.exists (fun e -> match e with Kept(2, "dead", why) -> why.Contains "#NAME?" | _ -> false)) "an unknown field is said in words"
+        testCase "a formula has text and date helpers, as one language for the sheet and the flow" <| fun () ->
+            let formula (f: string) (input: string) : string option =
+                out 2 (run Host.none [ n 1 "manual" []; n 2 "expression" [ "formula", f; "into", "r" ]; w 10 1 "out" 2 "in" ] input)
+                |> Option.bind Json.tryParse |> Option.bind (Fields.get "r") |> Option.map Fields.text
+            Expect.equal (formula "=UPPER(TRIM(name))" "{\"name\":\"  acme \"}") (Some "ACME") "text"
+            Expect.equal (formula "=LEFT(code,3)&\"-\"&LEN(code)" "{\"code\":\"abcdef\"}") (Some "abc-6") "pieces of text"
+            Expect.equal (formula "=SUBSTITUTE(a,\"-\",\"/\")" "{\"a\":\"1-2-3\"}") (Some "1/2/3") "replace"
+            Expect.equal (formula "=DATETEXT(ADDMONTHS(DATEVALUE(due),1))" "{\"due\":\"2027-01-31\"}") (Some "2027-02-28") "a month later ends on the last day that month has"
+            Expect.equal (formula "=YEAR(due)*10000+MONTH(due)*100+DAY(due)" "{\"due\":\"2027-03-09\"}") (Some "20270309") "the parts of a date"
+            Expect.equal (formula "=WEEKDAY(due)" "{\"due\":\"2027-01-01\"}") (Some "5") "a Friday is 5"
+            Expect.equal (formula "=UPPER()" "{}") None "a call with the wrong arguments is a refusal, not a guess"
         testCase "fields are read, set and merged by a path, and the objects on the way are made" <| fun () ->
             let go (ps: (string * string) list) (input: string) = out 2 (run Host.none [ n 1 "manual" []; n 2 "json" ps; w 10 1 "out" 2 "in" ] input)
             Expect.equal (go [ "op", "get"; "path", "a.1" ] "{\"a\":[5,6]}") (Some "6") "get"
             Expect.equal (go [ "op", "set"; "path", "x.y"; "value", "1" ] "{}") (Some "{\"x\":{\"y\":1}}") "set makes the way"
             Expect.equal (go [ "op", "merge"; "value", "{\"b\":2,\"a\":9}" ] "{\"a\":1,\"c\":3}") (Some "{\"a\":9,\"c\":3,\"b\":2}") "merge: theirs win, ours keep their place"
-            Expect.equal (go [ "op", "get"; "path", "zz" ] "{}") None "a missing field is a refusal, not a guess"
+            let missing = run Host.none [ n 1 "manual" []; n 2 "json" [ "op", "get"; "path", "zz" ]; w 10 1 "out" 2 "in" ] "{}"
+            Expect.isTrue (missing.Events |> List.exists (fun e -> match e with Kept(2, "dead", why) -> why.Contains "no field zz" | _ -> false)) "a missing field is a refusal that goes the way for what failed, not a guess"
+        testCase "a switch sends the item the way its field says, a list works on its entries, and a failure goes its own way" <| fun () ->
+            let sw = [ n 1 "manual" []; n 2 "switch" [ "field", "status"; "a", "paid"; "b", "open"; "c", "late" ]; w 10 1 "out" 2 "in" ]
+            let way (input: string) = (run Host.none sw input).Out |> List.filter (fun (i, _, _) -> i = 2) |> List.map (fun (_, p, _) -> p)
+            Expect.equal (way "{\"status\":\"open\"}") [ "b" ] "case B"
+            Expect.equal (way "{\"status\":\"late\"}") [ "c" ] "case C"
+            Expect.equal (way "{\"status\":\"x\"}") [ "other" ] "the rest"
+            let lists (ps: (string * string) list) = out 2 (run Host.none [ n 1 "manual" []; n 2 "list" ps; w 10 1 "out" 2 "in" ] "{\"lines\":[{\"price\":2,\"quantity\":3},{\"price\":5,\"quantity\":0}]}")
+            Expect.equal (lists [ "op", "map" ]) (Some "{\"lines\":[{\"price\":2,\"quantity\":3,\"total\":6},{\"price\":5,\"quantity\":0,\"total\":0}]}") "a field for each entry"
+            Expect.equal (lists [ "op", "filter"; "formula", "=quantity" ]) (Some "{\"lines\":[{\"price\":2,\"quantity\":3}]}") "the entries the formula accepts"
+            Expect.equal (lists [ "op", "count"; "into", "n" ]) (Some "{\"lines\":[{\"price\":2,\"quantity\":3},{\"price\":5,\"quantity\":0}],\"n\":2}") "how many"
+            let none = run Host.none [ n 1 "manual" []; n 2 "list" [ "path", "nothing" ]; n 3 "deadletter" []; w 10 1 "out" 2 "in"; w 11 2 "dead" 3 "in" ] "{}"
+            Expect.isTrue (none.Events |> List.exists (fun e -> match e with Kept(2, "dead", why) -> why.Contains "no list at nothing" | _ -> false)) "no list: the item goes the way for what failed, and the flow goes on"
         testCase "if sends the item the way its field says" <| fun () ->
             let flow = [ n 1 "manual" []; n 2 "if" [ "field", "status"; "equals", "paid" ]; w 10 1 "out" 2 "in" ]
             Expect.equal (run Host.none flow "{\"status\":\"paid\"}").Out [ 1, "out", "{\"status\":\"paid\"}"; 2, "then", "{\"status\":\"paid\"}" ] "yes"

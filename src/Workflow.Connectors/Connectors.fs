@@ -53,14 +53,40 @@ module Connectors =
 
     let private refuse (r: Result<Outcome, string>) : Outcome = match r with Ok o -> o | Error why -> Refused why
 
-    /// A formula over the fields of the item: a name in the formula is the field of that name.  A field that is a list or an object is not a value a formula can use (#NAME?).
-    let private expression (n: Node) (j: Json) : Result<Outcome, string> =
-        match Parser.parse (Graph.setting n "formula") with
+    /// A formula over the fields of an object: a name in the formula is the field of that name.  A field that is a list or an object is not a value a formula can use (#NAME?).
+    let private evaluate (formula: string) (j: Json) : Result<Json, string> =
+        match Parser.parse formula with
         | Error e -> Error("the formula is wrong at " + string e.Position + ": " + e.Message)
         | Ok f ->
             let named (_: CellRef) (name: string) : Value option = Fields.get name j |> Option.bind toValue
-            ofValue (Eval.eval { Env.empty with Name = named } (CellRef.create 0 0) f)
-            |> Result.map (fun v -> Output(Json.stringify (Fields.set (Graph.setting n "into") v j)))
+            ofValue (Eval.eval { Env.empty with Name = named; Custom = Helpers.custom } (CellRef.create 0 0) f)
+
+    let private expression (n: Node) (j: Json) : Result<Outcome, string> =
+        evaluate (Graph.setting n "formula") j |> Result.map (fun v -> Output(Json.stringify (Fields.set (Graph.setting n "into") v j)))
+
+    /// A list in the item: each entry gets a field worked out (`map`), is kept when a formula accepts it (`filter`), or is counted.  The formula reads the fields of the entry.
+    let private list (n: Node) (j: Json) : Result<Outcome, string> =
+        let path = Graph.setting n "path"
+        match Fields.get path j with
+        | Some(JArr entries) ->
+            let formula = Graph.setting n "formula"
+            let into = match Graph.setting n "into" with "" -> "result" | f -> f
+            let collect (f: Json -> Result<Json, string>) : Result<Json list, string> =
+                entries |> List.fold (fun acc e -> match acc, f e with Ok xs, Ok x -> Ok(xs @ [ x ]) | Error w, _ | _, Error w -> Error w) (Ok [])
+            let put (xs: Json list) : Outcome = Output(Json.stringify (Fields.set path (JArr xs) j))
+            match Graph.setting n "op" with
+            | "map" -> collect (fun e -> evaluate formula e |> Result.map (fun v -> Fields.set into v e)) |> Result.map put
+            | "filter" ->
+                collect (fun e -> evaluate formula e |> Result.map (fun v -> match v with JBool true -> e | JNum x when x <> 0.0 -> e | _ -> JNull))
+                |> Result.map (fun xs -> put (xs |> List.filter (fun x -> x <> JNull)))
+            | _ -> Ok(Output(Json.stringify (Fields.set (match Graph.setting n "into" with "" -> "count" | f -> f) (JNum(float entries.Length)) j)))
+        | _ -> Error("there is no list at " + path)
+
+    /// The way an item goes at a switch: the first case its field equals, or the way for the rest.
+    let private switch (n: Node) (j: Json) : Result<Outcome, string> =
+        let seen = Fields.get (Graph.setting n "field") j |> Option.map Fields.text |> Option.defaultValue ""
+        let port = [ "a"; "b"; "c" ] |> List.tryFind (fun k -> (Graph.setting n k) <> "" && Graph.setting n k = seen) |> Option.defaultValue "other"
+        Ok(Route(port, Json.stringify j))
 
     let private fields (n: Node) (j: Json) : Result<Outcome, string> =
         let path = Graph.setting n "path"
@@ -116,6 +142,8 @@ module Connectors =
             match n.Kind with
             | "expression" -> onItem expression
             | "json" -> onItem fields
+            | "list" -> onItem list
+            | "switch" -> onItem switch
             | "if" -> onItem branch
             // what is kept is kept by the engine (an effect once per key): the step only hands the item over
             | "deadletter" -> Output(match inputs with (_, v) :: _ -> v | [] -> "")

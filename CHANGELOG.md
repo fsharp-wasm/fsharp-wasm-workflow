@@ -1,0 +1,18 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+## [Unreleased]
+
+### Added
+- 2027-01-01: n8n-class automation on the flow engine (umbrella: fsharp-wasm-workflow#13; what n8n has that we have not and what we do better: docs/automation.md).
+  - Triggers that run: `Cron`, `Trigger.startedBy` / `due` / `drain` / `react`, the kind `event` (the journal), `Engine.executeFrom` (one trigger starts a run).
+  - `Workflow.Connectors`: fields (get, set, merge by a path), a formula step on `FSharp.Wasm.Formula` with text and date helpers, `if`, `switch`, `list` (map, filter, count), HTTP through `Host`, credentials by name (`Host.Secret`).
+  - An error branch: `expression`, `json` and `list` have a way for what failed (`dead`), like the request step.
+  - `History` (a run kept in a journal), `Engine.executeWith` (pinned steps), `History.rerunFrom`; a run can wait (`Await`, `Engine.resume`, `HttpAnswer.Pending`).
+  - `Workflow.Server` (the service as a value), `Workflow.Server.Host` (its state in the host's key-value store, `Api.route`, `Api.serve`), `Workflow.Server.Module` (`WorkflowServer.wasm` for a host of fsharp-wasm-edge, `bash build/server.sh`).
+  - The editor: the run view shows what each step put out, the dry run runs the server's steps on made-up services, "Test this step", a run of the server on the canvas (`Msg.ShowRun`), a tab for a process (`Msg.ShowProcess`); on a phone the controls are drawn 48 px (`Theme.roomy`).
+### Changed
+- 2027-01-01: the flow file format moved from the editor to the library (`FlowFile`); `Persist` of the editor is an alias. The step `http` takes an optional `trigger` input.
+### Known gaps
+- No route of the service asks who is calling; a credential is the key `secret/<name>` of the host's store until fsharp-wasm-core#57. `wait`, `loop` over the steps, sub-flows and the ports for email, chat and database are not built.

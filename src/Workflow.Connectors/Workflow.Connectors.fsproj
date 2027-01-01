@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Fields.fs" />
+    <Compile Include="Helpers.fs" />
     <Compile Include="Connectors.fs" />
   </ItemGroup>
   <ItemGroup>
