@@ -38,4 +38,36 @@ let api =
             Expect.equal (call "GET" "/api/nothing" [] [] "").Status 404 "not found"
     ]
 
-let suites : Test list = [ api ]
+let waiting =
+    let memory () : Store =
+        let kv = ref (Map.empty: Map<string, string>)
+        { Get = (fun k -> Map.tryFind k kv.Value)
+          Put = (fun k v -> kv.Value <- Map.add k v kv.Value)
+          Delete = (fun k -> kv.Value <- Map.remove k kv.Value) }
+    let file = FlowFile.toJson [ n 1 "webhook" [ "path", "/hooks/crm" ]; n 2 "http" [ "url", "https://crm/orders"; "credential", "crm" ]; n 3 "json" [ "op", "get"; "path", "id" ]; n 4 "deadletter" []; w 10 1 "out" 2 "in"; w 11 2 "out" 3 "in"; w 12 2 "dead" 4 "in" ]
+    let host = { Host.none with Http = (fun _ -> Pending); Secret = fun _ -> Some "s3cret" }
+    let text (r: Response) : string = match r.Body with Text t -> t | Bytes _ -> ""
+    testList "A service that waits for answers" [
+        testCase "a webhook is answered when the request its flow sent has been answered, and the state is in the store in between" <| fun () ->
+            let store = memory ()
+            Api.route host 1 1000L store { Method = "PUT"; Path = "/api/flows/1"; Query = []; Headers = []; Body = file } |> ignore
+            let sent = ResizeArray<HttpCall * (HttpAnswer -> unit)>()
+            let replies = ResizeArray<Response>()
+            let send : Api.Sender = fun call k -> sent.Add((call, k))
+            Api.serve host 1 (fun () -> 2000L) store send { Method = "POST"; Path = "/hooks/crm"; Query = []; Headers = [ "x-request-id", "3" ]; Body = "{}" } replies.Add
+            Expect.equal sent.Count 1 "one request was sent"
+            Expect.equal replies.Count 0 "and the webhook is not answered yet"
+            Expect.equal (fst sent.[0]).Secret "s3cret" "with its credential opened for the sending"
+            Expect.isFalse ((store.Get "run/0").Value.Contains "s3cret") "which is not in the store"
+            (snd sent.[0]) (Answered(503, ""))
+            Expect.equal sent.Count 2 "a passing fault is asked again"
+            Expect.equal replies.Count 0 "and still nobody is answered"
+            (snd sent.[1]) (Answered(200, "{\"id\":42}"))
+            Expect.equal replies.Count 1 "now it is"
+            Expect.isTrue ((text replies.[0]).Contains "\"outcome\":\"ran\"") "the flow ran to its end"
+            (snd sent.[1]) (Answered(200, "{\"id\":42}"))
+            Expect.equal replies.Count 1 "an answer delivered twice changes nothing"
+            Expect.isTrue ((text (Api.route host 1 3000L store { Method = "GET"; Path = "/api/runs"; Query = [ "flow", "1" ]; Headers = []; Body = "" })).Contains "42") "the history holds what came"
+    ]
+
+let suites : Test list = [ api; waiting ]

@@ -16,7 +16,7 @@ type State =
       Ticked: int64 }
 
 /// A run that a call started.
-type Started = { Flow: int; Trigger: int; Run: Run }
+type Started = { Flow: int; Trigger: int; Epoch: int64; Run: Run }
 
 module Service =
 
@@ -35,7 +35,7 @@ module Service =
 
     let private runOne (host: Host) (lease: Lease) (nowMs: int64) (epoch: int64) (f: Published) (trigger: int, start: string) (s: State) : State * Started =
         let r = Engine.executeFrom Retry.standard (Connectors.behave host) lease f.Id epoch s.Sink f.Graph (Some trigger) start
-        { s with Sink = r.Sink; History = History.add f.Id epoch nowMs trigger start r s.History }, { Flow = f.Id; Trigger = trigger; Run = r }
+        { s with Sink = r.Sink; History = History.add f.Id epoch nowMs trigger start r s.History }, { Flow = f.Id; Trigger = trigger; Epoch = epoch; Run = r }
 
     /// Something happened (a request came, a person pressed Run, an event was recorded): every published flow whose trigger it is runs.  `epoch` says which thing it is (the fact's key, a request's id), so that
     /// the same thing delivered twice does its effects once.
@@ -55,3 +55,15 @@ module Service =
                     Trigger.due f.Graph s1.Ticked minute
                     |> List.fold (fun (st2, acc) (id, m) -> let st3, one = runOne host lease nowMs m f (id, "{\"at\":" + string m + "}") st2 in st3, acc @ [ one ]) (st, started)) (s1, [])
             { st with Ticked = max s1.Ticked minute }, started)
+
+    /// A run that was put down waiting for answers takes them up: `answers` says what came for which steps.  `Error` when nothing waits there any more (an answer delivered twice, a run that was
+    /// answered already), which is no fault: nothing is done twice.
+    let resume (host: Host) (worker: int) (nowMs: int64) (flow: int) (epoch: int64) (answers: (int * Outcome) list) (s: State) : Result<State * Started, string> =
+        match s.Flows |> List.tryFind (fun f -> f.Id = flow), History.find flow epoch s.History with
+        | Some f, Some r when r.Waiting |> List.exists (fun (step, _, _) -> answers |> List.exists (fun (a, _) -> a = step)) ->
+            keepFor worker nowMs s
+            |> Result.map (fun (lease, s1) ->
+                let before : Run = { Events = []; Out = r.Out; Sink = s1.Sink; WaitedMs = 0; Waiting = r.Waiting; Over = false }
+                let run = Engine.resume Retry.standard (Connectors.behave host) lease flow epoch f.Graph (Some r.Trigger) r.Start before answers
+                { s1 with Sink = run.Sink; History = History.add flow epoch nowMs r.Trigger r.Start run s1.History }, { Flow = flow; Trigger = r.Trigger; Epoch = epoch; Run = run })
+        | _ -> Error "nothing waits there"

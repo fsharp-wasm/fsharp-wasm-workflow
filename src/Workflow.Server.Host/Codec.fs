@@ -17,7 +17,7 @@ module Codec =
 
     let private recordJson (r: Record) : Json =
         JObj [ "flow", JNum(float r.Flow); "epoch", JStr(string r.Epoch); "at", JStr(string r.At); "trigger", JNum(float r.Trigger); "start", JStr r.Start
-               "waited", JNum(float r.WaitedMs); "waiting", JArr(r.Waiting |> List.map (fun (s, c) -> JObj [ "step", JNum(float s); "call", JStr c ])); "over", JBool r.Over; "outcome", JStr(History.outcome r)
+               "waited", JNum(float r.WaitedMs); "waiting", JArr(r.Waiting |> List.map (fun (s, k, c) -> JObj [ "step", JNum(float s); "try", JNum(float k); "call", JStr c ])); "over", JBool r.Over; "outcome", JStr(History.outcome r)
                "out", JArr(r.Out |> List.map (fun (s, p, v) -> JObj [ "step", JNum(float s); "port", JStr p; "payload", JStr v ])) ]
 
     /// Epochs and fences are written as text, because a JSON number is a double.
@@ -41,7 +41,7 @@ module Codec =
           Events = []
           Out = Json.listOf "out" j |> List.map (fun o -> Json.intOr "step" 0 o, Json.stringOr "port" "" o, Json.stringOr "payload" "" o)
           WaitedMs = Json.intOr "waited" 0 j
-          Waiting = Json.listOf "waiting" j |> List.map (fun w -> Json.intOr "step" 0 w, Json.stringOr "call" "" w)
+          Waiting = Json.listOf "waiting" j |> List.map (fun w -> Json.intOr "step" 0 w, Json.intOr "try" 1 w, Json.stringOr "call" "" w)
           Over = (match Json.field "over" j with Some(JBool b) -> b | _ -> false) }
 
     let private appliedOf (j: Json) : Applied =

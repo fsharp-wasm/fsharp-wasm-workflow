@@ -13,7 +13,7 @@ type Record =
       Out: (int * string * string) list
       WaitedMs: int
       /// the steps that waited for an answer when the run was put down (none once it is over)
-      Waiting: (int * string) list
+      Waiting: (int * int * string) list
       Over: bool }
 
 /// The history of runs: a journal of `Record`s, on one chain per flow, so that "the runs of this flow" does not scan the runs of the others.  A value: a view that someone holds stays as it was.
