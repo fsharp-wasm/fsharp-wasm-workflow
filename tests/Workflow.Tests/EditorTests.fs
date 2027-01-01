@@ -344,6 +344,16 @@ let dryRun =
             let m = open_ wide Model.example |> send Env.none [ Msg.Gui(UiMsg.Focus "service/address"); Msg.Typed "http://x"; Msg.Gui(UiMsg.Focus "service/flow"); Msg.Key "Backspace"; Msg.Typed "4" ]
             Expect.equal m.Service "http://x" "what was typed is the address"
             Expect.equal m.ServiceFlow "4" "and the number replaced the one that was there"
+        testCase "the token is typed into its own field, goes to the host as it is typed, is hidden until it is shown, and is in nothing the editor says" <| fun () ->
+            let kept = ResizeArray<string>()
+            let env = { Env.none with Token = kept.Add }
+            let m = open_ wide Model.example |> send env [ Msg.Gui(UiMsg.Focus "service/token"); Msg.Typed "s3"; Msg.Typed "cr"; Msg.Key "Backspace"; Msg.Typed "et" ]
+            Expect.equal (List.ofSeq kept |> List.last) "s3cet" "what the host has is what was typed and edited"
+            Expect.equal m.Token.Text "s3cet" "and the field holds it"
+            Expect.isFalse m.TokenShown "hidden"
+            Expect.isTrue ((m |> send env [ Msg.RevealToken ]).TokenShown) "until it is shown"
+            let runs = m |> send { env with Runs = fun address flow -> Expect.isFalse (address.Contains "s3cet") "not in the address" } [ Msg.SetService "https://x"; Msg.LoadRuns ]
+            Expect.isFalse ((defaultArg runs.Toast "").Contains "s3cet") "not in what the editor tells the person"
         testCase "a calm run posts the invoices: nothing is kept and nobody is told" <| fun () ->
             withRun Calm Model.example <| fun r ->
                 Expect.isTrue (r.Taken |> List.contains (4, "out")) "the ERP's normal way"

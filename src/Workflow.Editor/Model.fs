@@ -54,6 +54,9 @@ type Model =
       /// the address of the service that keeps the flows and their runs, and the number of the flow there (both as typed)
       Service: string
       ServiceFlow: string
+      /// the token as typed, with its caret; it is drawn as dots unless `TokenShown`.  It is the person's own and goes to the host (`Env.Token`) and nowhere else
+      Token: TextBuf
+      TokenShown: bool
       /// the runs that the service gave, each one as text (one run of `GET /api/runs`)
       RunList: string list
       Toast: string option
@@ -70,10 +73,12 @@ type Env =
       /// puts text on the clipboard
       Copy: string -> unit
       /// asks the service at this address for the runs of the flow with this id; the answer comes later as `RunsLoaded`.  The token is the host's own and never passes through the model
-      Runs: string -> int -> unit }
+      Runs: string -> int -> unit
+      /// keeps the token of the service as it is typed (the host puts it into the header of its requests); the editor never passes it on
+      Token: string -> unit }
 
 module Env =
-    let none : Env = { Remember = ignore; Recall = (fun () -> ""); Download = (fun _ _ -> ()); Copy = ignore; Runs = (fun _ _ -> ()) }
+    let none : Env = { Remember = ignore; Recall = (fun () -> ""); Download = (fun _ _ -> ()); Copy = ignore; Runs = (fun _ _ -> ()); Token = ignore }
 
 type Msg =
     | Gui of UiMsg
@@ -117,6 +122,8 @@ type Msg =
     | SetServiceFlow of string
     /// ask the service for the runs of the flow
     | LoadRuns
+    /// show or hide the token that is typed
+    | RevealToken
     /// what the service answered: the runs as text, or why not
     | RunsLoaded of Result<string list, string>
     | StopRun
@@ -200,6 +207,8 @@ module Model =
           Outline = None
           Service = ""
           ServiceFlow = "1"
+          Token = TextBuf.create ""
+          TokenShown = false
           RunList = []
           Toast = None
           Fitted = false }
@@ -463,9 +472,17 @@ module Model =
         | Up(p, _) -> release p m
         | Left -> { m with Connect = None; Panning = None; Gesture = NoGesture; Live = Gesture.none }
         | Wheel d -> wheel d m
+        | Typed t when m.Focus = Some "service/token" ->
+            let buf = TextBuf.typed t m.Token
+            env.Token buf.Text
+            { m with Token = buf }
         | Typed t ->
             (match fieldOf m with
              | Some(value, set) -> step env m (set (TextEdit.typed t value))
+             | None -> m)
+        | Key k when m.Focus = Some "service/token" && k <> "Escape" ->
+            (match TextBuf.key m.Shift k m.Token with
+             | Some buf -> env.Token buf.Text; { m with Token = buf }
              | None -> m)
         | Key k ->
             (match fieldOf m, k with
@@ -516,6 +533,7 @@ module Model =
         | ShowProcess o -> { m with Outline = Some o; Tab = ProcessTab; InspectorScroll = 0.0f; Sheet = (if Layout.isWide m.Window then m.Sheet else InspectorSheet) }
         | SetService a -> { m with Service = a }
         | SetServiceFlow f -> { m with ServiceFlow = f }
+        | RevealToken -> { m with TokenShown = not m.TokenShown }
         | LoadRuns ->
             (match Numbers.parseInt (m.ServiceFlow.Trim()) with
              | Some flow when m.Service.Trim() <> "" -> env.Runs (m.Service.Trim()) flow; say "Asking the service for the runs..." m

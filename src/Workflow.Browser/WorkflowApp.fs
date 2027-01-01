@@ -51,7 +51,8 @@ let private env : Env =
       Recall = fun () -> (let v = Browser.Storage.Local.get storageKey in if isNull v then "" else v)
       Download = fun name text -> Browser.Files.download name "application/json" text
       Copy = fun text -> Browser.Clipboard.writeText text ignore ignore
-      Runs = askForRuns }
+      Runs = askForRuns
+      Token = fun t -> Browser.Storage.Local.set tokenKey t }
 
 /// All mutable state of the page, in one object (a module-level `let mutable` is a wasm global; this keeps it together).
 type Page() =
@@ -72,7 +73,7 @@ type Page() =
         host.Frame(nowMs, false, 0.0f, fun time size -> app.Build(time, size))
 
     /// The centre of the n-th element of a kind, as the scene is drawn now: where a test clicks.  The kinds: 0 a step of the flow, 1 an entry of the palette, 2 a tool of the toolbar,
-    /// 3 the button that runs the flow in the toolbar, 4 a tab of the inspector, 5 a button of the Run tab (the three scenarios, then the run), 6 the button that deletes in the inspector, 7 the button that tests a step in the inspector, 8 the address field of the service, 9 its button that loads the runs, 10 the first run that it listed.
+    /// 3 the button that runs the flow in the toolbar, 4 a tab of the inspector, 5 a button of the Run tab (the three scenarios, then the run), 6 the button that deletes in the inspector, 7 the button that tests a step in the inspector, 8 the address field of the service, 9 its button that loads the runs, 10 the first run that it listed, 11 the token field.
     member this.ProbeBounds(kind: int, n: int) : Rect option =
         let scene = app.Build(0.0f, this.Size)
         let nodes = SemanticTree.collect (Resolve.resolve text 10000.0f scene)
@@ -88,6 +89,7 @@ type Page() =
             | 8 -> s.Id = "service/address"
             | 9 -> s.Id = "service/load"
             | 10 -> s.Id = "service/run-0"
+            | 11 -> s.Id = "service/token"
             | _ -> s.Id = "inspector/delete"
         let found = nodes |> Array.filter (fun n -> wanted n.Info && n.Visible)
         if n < 0 || n >= found.Length then None else Some found.[n].Bounds

@@ -12,7 +12,7 @@ page.on('console', (m) => logs.push(m.text()));
 const shot = process.env.WORKFLOW_SHOTS ?? '';
 
 // what `probeX`/`probeY` count
-const STEP = 0, ENTRY = 1, TOOL = 2, RUN_BUTTON = 3, TAB = 4, RUN_PANEL = 5, DELETE = 6, TEST = 7, ADDRESS = 8, LOAD = 9, FIRST_RUN = 10;
+const STEP = 0, ENTRY = 1, TOOL = 2, RUN_BUTTON = 3, TAB = 4, RUN_PANEL = 5, DELETE = 6, TEST = 7, ADDRESS = 8, LOAD = 9, FIRST_RUN = 10, TOKEN_FIELD = 11;
 // the tools of the toolbar of a wide window, in order
 const UNDO = 0, REDO = 1, REMOVE = 2, ARRANGE = 3, FIT = 4, ZOOM_OUT = 5, ZOOM_IN = 6, HAND = 7, NEW = 8, SAVE = 9;
 // the buttons of the Run tab: the three scenarios, then the run
@@ -227,7 +227,6 @@ try {
   await page.setViewportSize({ width: 1400, height: 900 });
   await open();
   const TOKEN = 'S3CRET-TOKEN-1234567890';
-  await page.evaluate((t) => localStorage.setItem('fsharp-wasm-workflow/token', t), TOKEN);
   const seen = [];
   await page.route('**/api/runs**', async (route) => {
     seen.push({ url: route.request().url(), authorization: route.request().headers()['authorization'] ?? null });
@@ -238,6 +237,12 @@ try {
   await page.waitForTimeout(400);
   await page.keyboard.type(base);
   await page.waitForTimeout(300);
+  // the token is typed by the person into its own field: it is kept by the page and drawn as dots
+  await click(TOKEN_FIELD, 0);
+  await page.waitForTimeout(300);
+  await page.keyboard.type(TOKEN);
+  await page.waitForTimeout(300);
+  check('the token that was typed is kept by the page, under its own key', (await page.evaluate(() => localStorage.getItem('fsharp-wasm-workflow/token'))) === TOKEN);
   await snap('service-typed');
   await click(LOAD, 0);
   await page.waitForTimeout(800);

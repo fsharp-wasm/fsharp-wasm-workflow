@@ -515,6 +515,7 @@ module View =
             [ Label.view ui Label.Caption "Service", 16.0f
               field ui "Address" (TextField.viewNamed ui "service/address" "Address of the service" (fun t -> ui.Send(SetService t)) { Value = m.Service; Placeholder = "https://"; Width = Properties.Width })
               field ui "Flow number" (TextField.viewNamed ui "service/flow" "Number of the flow at the service" (fun t -> ui.Send(SetServiceFlow t)) { Value = m.ServiceFlow; Placeholder = "1"; Width = Properties.Width })
+              field ui "Token" (TextField.viewSecret ui "service/token" "Token of the service" m.TokenShown m.Token.Text m.Token.Caret (m.Focus = Some "service/token") Properties.Width (fun () -> ui.Send(Gui(UiMsg.Focus "service/token"))) (fun () -> ui.Send RevealToken))
               button ui "service/load" "Load runs" Button.Secondary width true LoadRuns, th.ControlHeight ]
             @ (m.RunList |> List.mapi (fun i text -> button ui ("service/run-" + string i) (runLabel text) Button.Secondary width true (ShowRun text), th.ControlHeight))
         stack 12.0f ([ Label.view ui Label.Caption "Scenario", 16.0f ]
