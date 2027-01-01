@@ -3,7 +3,7 @@
   "isRoot": true,
   "tools": {
     "fsharp.wasm.cli": {
-      "version": "0.2.7-preview",
+      "version": "0.2.8-preview",
       "commands": [
         "fsharp-wasm"
       ]
