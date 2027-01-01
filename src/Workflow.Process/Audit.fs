@@ -19,6 +19,15 @@ type Problem<'s, 'e> =
     /// a transition or timer names a state or event the process does not declare
     | Undeclared of string
 
+/// A process as plain values, for a reader that holds no reference to the types of the process (the editor draws it): names and words only.
+type Outline =
+    { Name: string
+      /// (name, is the start, is final, is frozen), in the order of the data
+      States: (string * bool * bool * bool) list
+      /// (from, to, event, who may in words, what the button says)
+      Edges: (string * string * string * string * string) list
+      Problems: string list }
+
 [<RequireQualifiedAccess>]
 module Audit =
 
@@ -73,3 +82,13 @@ module Audit =
     /// What the editor draws: the edges of the graph of states, as (from, to, label), in the order of the data.
     let edges (p: Process<'s, 'e, 'r, 'x>) : (string * string * string) list =
         p.Transitions |> List.map (fun t -> (p.StateName t.From, p.StateName t.To, p.EventName t.On))
+
+    /// Every problem of a process, in words.
+    let problems (p: Process<'s, 'e, 'r, 'x>) : string list = check p |> List.map (say p)
+
+    /// The process as plain values: what the editor draws and what a dry run starts from.  There is no text form of a process: it holds functions (the names, the conditions), so a reader asks for the outline.
+    let outline (p: Process<'s, 'e, 'r, 'x>) : Outline =
+        { Name = p.Name
+          States = p.States |> List.map (fun s -> (p.StateName s, s = p.Start, List.contains s p.Final, Process.frozen p s))
+          Edges = p.Transitions |> List.map (fun t -> (p.StateName t.From, p.StateName t.To, p.EventName t.On, Process.said p t.Who, t.Says))
+          Problems = problems p }

@@ -14,7 +14,7 @@ page, the editor and the check read the same value.
 | `Who` | `Anyone`, `Roles [..]` (the roles of the application's `FSharp.Wasm.Accounts.Policy`: any `'r`), `Condition(words, actor -> bool)` ("someone other than the author") |
 | `Process.step p state event actor` | `Ok (state, effects)` or a `Refusal { Kind; Words }`: `Ended`, `NoWay`, `NotYou`; the words say who may |
 | `Process.buttons` / `next` | what a person may do next: every way out with its verdict (a disabled button carries its words) / only those allowed |
-| `Audit.check`, `Audit.say`, `Audit.edges` | unreachable state, unhandled event, dead end, trap (no final reachable), a final state with a way out, ambiguous transitions, a timer nobody takes; `edges` is what the editor draws |
+| `Audit.outline` (plain values: states with start, final, frozen; edges with who in words; problems in words), `Audit.problems`, `Audit.check`, `Audit.say`, `Audit.edges` | unreachable state, unhandled event, dead end, trap (no final reachable), a final state with a way out, ambiguous transitions, a timer nobody takes; `edges` is what the editor draws |
 
 `step` is pure; the first transition of a state and event that the actor may take wins, so the order of the data is a priority.  The system (`Actor.system`, a timer) passes the role checks.
 

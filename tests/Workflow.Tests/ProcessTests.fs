@@ -174,6 +174,12 @@ let audit : Test =
             Expect.equal (Audit.check dup |> List.contains (Ambiguous (Draft, Submit))) true "ambiguous"
             let split = { budget with Transitions = t Draft Submit Approved (Roles [ Approver ]) [] "Skip" :: budget.Transitions |> List.map (fun x -> if x.From = Draft && x.On = Submit && x.To = InReview then { x with Who = Roles [ Author ] } else x) }
             Expect.equal (Audit.check split |> List.contains (Ambiguous (Draft, Submit))) false "disjoint roles"
+        testCase "the outline is plain values: states with start, final and frozen, edges with who in words, problems in words" <| fun () ->
+            let o = Audit.outline budget
+            Expect.equal (o.States |> List.map (fun (n, st, fin, fr) -> (n, st, fin, fr))) [ ("draft", true, false, false); ("in review", false, false, false); ("approved", false, false, true); ("locked", false, true, true) ] "states"
+            Expect.equal (o.Edges |> List.head) ("draft", "in review", "submit", "the author or an admin", "Send for review") "first edge"
+            Expect.equal o.Problems [] "clean"
+            Expect.equal (Audit.problems { budget with States = Orphan :: budget.States }) [ "State 'orphan' cannot be reached from the start."; "State 'orphan' is not final and nothing leaves it." ] "in words"
         testCase "the editor gets the edges as names" <| fun () ->
             Expect.equal (Audit.edges budget |> List.head) ("draft", "in review", "submit") "first edge"
     ]

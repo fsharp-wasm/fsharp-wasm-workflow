@@ -71,7 +71,8 @@ module Process =
             | Roles rs -> rs |> List.exists (fun r -> List.contains r actor.Roles)
             | Condition(_, ok) -> ok actor)
 
-    let private said (p: Process<'s, 'e, 'r, 'x>) (who: Who<'r>) : string =
+    /// Who may, in words: "anyone", "the author or an admin", or the words of a condition.
+    let said (p: Process<'s, 'e, 'r, 'x>) (who: Who<'r>) : string =
         match who with
         | Anyone -> "anyone"
         | Roles rs -> joinWords (rs |> List.map p.RoleName)
