@@ -10,7 +10,7 @@ open Workflow
 /// the model.
 module App =
 
-    let theme (size: Vec2) (_: Model) : Theme = if Shell.isCompact size then Theme.touch Theme.dark else Theme.dark
+    let theme (size: Vec2) (_: Model) : Theme = if Shell.isCompact size then Theme.roomy Theme.dark else Theme.dark
 
     let program (env: Env) : Program<Model, Msg> =
         { Update = Model.update env

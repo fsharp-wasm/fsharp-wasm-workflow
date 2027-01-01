@@ -400,9 +400,12 @@ let screen =
         testCase "every control is a target of the touch size on a phone" <| fun () ->
             let h = host phone Model.example
             click h phone "tools/steps"
+            // the entries of the palette that are cut by the bottom of the list have a smaller box: the first ones are whole
+            let whole (id: string) = not (id.StartsWith "add-") || id = "add-" + (List.head (Catalogue.ofCategory (List.head Catalogue.categories))).Kind
             for s in SemanticTree.collect (Resolve.resolve TextEngine.approximate 10000.0f (h.Build(0.0f, phone))) do
-                if s.Info.Role = Role.Button && s.Info.Id <> "" && not (s.Info.Id.StartsWith "node-") && not (s.Info.Id.StartsWith "wire-") && s.Visible then
-                    Expect.isTrue (s.Bounds.H >= 44.0f - 0.5f || s.Bounds.W >= 44.0f - 0.5f) (s.Info.Id + " is not a small target")
+                if s.Info.Role = Role.Button && s.Info.Id <> "" && not (s.Info.Id.StartsWith "node-") && not (s.Info.Id.StartsWith "wire-") && s.Visible && whole s.Info.Id then
+                    // the height, not "the height or the width": a wide button that is 35 px high is still a small target for a thumb
+                    Expect.isTrue (s.Bounds.H >= 44.0f - 0.5f) (s.Info.Id + " is " + string s.Bounds.H + " px high")
     ]
 
 let suites : Test list = [ model; editing; persistence; dryRun; screen ]

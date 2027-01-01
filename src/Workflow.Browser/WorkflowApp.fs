@@ -45,8 +45,8 @@ type Page() =
         host.Frame(nowMs, false, 0.0f, fun time size -> app.Build(time, size))
 
     /// The centre of the n-th element of a kind, as the scene is drawn now: where a test clicks.  The kinds: 0 a step of the flow, 1 an entry of the palette, 2 a tool of the toolbar,
-    /// 3 the button that runs the flow in the toolbar, 4 a tab of the inspector, 5 a button of the Run tab (the three scenarios, then the run), 6 the button that deletes in the inspector.
-    member this.Probe(kind: int, n: int) : Vec2 option =
+    /// 3 the button that runs the flow in the toolbar, 4 a tab of the inspector, 5 a button of the Run tab (the three scenarios, then the run), 6 the button that deletes in the inspector, 7 the button that tests a step in the inspector.
+    member this.ProbeBounds(kind: int, n: int) : Rect option =
         let scene = app.Build(0.0f, this.Size)
         let nodes = SemanticTree.collect (Resolve.resolve text 10000.0f scene)
         let wanted (s: Semantics) : bool =
@@ -57,12 +57,14 @@ type Page() =
             | 3 -> s.Id = "run" || s.Id = "tools-run/run"
             | 4 -> s.Role = Role.Tab
             | 5 -> s.Id.StartsWith "run/"
+            | 7 -> s.Id = "inspector/test"
             | _ -> s.Id = "inspector/delete"
         let found = nodes |> Array.filter (fun n -> wanted n.Info && n.Visible)
-        if n < 0 || n >= found.Length then None
-        else
-            let b = found.[n].Bounds
-            Some(Vec2.create (b.X + b.W * 0.5f) (b.Y + b.H * 0.5f))
+        if n < 0 || n >= found.Length then None else Some found.[n].Bounds
+
+    /// The centre of the element `ProbeBounds` finds.
+    member this.Probe(kind: int, n: int) : Vec2 option =
+        this.ProbeBounds(kind, n) |> Option.map (fun b -> Vec2.create (b.X + b.W * 0.5f) (b.Y + b.H * 0.5f))
 
     /// Where a port of a step is on the screen: the pointer of a test presses an output and lets go over an input.
     member this.Port(id: int, output: bool, index: int) : Vec2 option =
@@ -196,6 +198,9 @@ let keptLength () : int = let v = Browser.Storage.Local.get storageKey in if isN
 /// Where the n-th element of a kind is (see `Page.Probe`): the x and the y of its centre, in canvas pixels, -1 when there is no such element.
 [<CompiledName("probeX")>]
 let probeX (kind: int) (n: int) : float = match page.Probe(kind, n) with Some p -> float p.X | None -> -1.0
+
+[<CompiledName("probeH")>]
+let probeH (kind: int) (n: int) : float = match page.ProbeBounds(kind, n) with Some b -> float b.H | None -> -1.0
 
 [<CompiledName("probeY")>]
 let probeY (kind: int) (n: int) : float = match page.Probe(kind, n) with Some p -> float p.Y | None -> -1.0
