@@ -1,0 +1,21 @@
+<Project>
+  <!-- Packages: the library projects opt in with <IsPackable>true</IsPackable> (and a Description, PackageId, PackageTags); tests and the browser app do not.  `bash build/pack.sh [version]` packs them.
+       What is common to all of them is here.  The version is the platform's FwVersion on release (the packages of one family carry one version). -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <Version Condition="'$(Version)' == ''">0.1.0-preview</Version>
+    <Authors>The fsharp-wasm contributors</Authors>
+    <Copyright>Copyright 2026 The fsharp-wasm contributors</Copyright>
+    <PackageLicenseExpression Condition="'$(PackageLicenseExpression)' == ''">Apache-2.0</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/fsharp-wasm/fsharp-wasm-workflow</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/fsharp-wasm/fsharp-wasm-workflow</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <!-- A package carries its sources too: a program compiled by fsharp-wasm compiles the libraries it uses together with its own code (the dll is for .NET); `fable/` is where the front end looks. -->
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <Content Include="*.fsproj;**/*.fs" Exclude="obj/**;bin/**" Pack="true" PackagePath="fable/" />
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" />
+    <None Include="$(MSBuildThisFileDirectory)LICENSE;$(MSBuildThisFileDirectory)NOTICE" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

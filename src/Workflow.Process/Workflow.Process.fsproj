@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The process: states, events and transitions as data (who may, what it does, what it says when it refuses), the history as a journal on FSharp.Wasm.Persist, timers, the audit of a process.
+       Library only, in the subset fsharp-wasm compiles, so the same sources run under .NET and as WebAssembly GC.  Its own assembly: src/Workflow is the flow engine. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>FSharp.Wasm.Workflow.Process</AssemblyName>
+    <RootNamespace>Workflow.Process</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NuGetAudit>false</NuGetAudit>
+    <IsPackable>true</IsPackable>
+    <PackageId>FSharp.Wasm.Workflow.Process</PackageId>
+    <Description>Business logic as data: a process of states, events and transitions with who may (roles or conditions), effects and refusals in words, the buttons a person may press next, a history on a persistent journal (replay, undo, who and when, idempotence per key, timers), triggers over that journal, and an audit (unreachable state, unhandled event, dead end). Runs under .NET and as WebAssembly GC.</Description>
+    <PackageTags>workflow;state-machine;process;business-logic;journal</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Process.fs" />
+    <Compile Include="Case.fs" />
+    <Compile Include="Audit.fs" />
+    <Compile Include="Reaction.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FSharp.Wasm.Persist" />
+  </ItemGroup>
+</Project>

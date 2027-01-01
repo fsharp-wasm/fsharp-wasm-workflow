@@ -11,10 +11,12 @@
     <Compile Include="Tests.fs" />
     <Compile Include="EditorTests.fs" />
     <Compile Include="ConnectorTests.fs" />
+    <Compile Include="ProcessTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Workflow/Workflow.fsproj" />
+    <ProjectReference Include="../../src/Workflow.Process/Workflow.Process.fsproj" />
     <ProjectReference Include="../../src/Workflow.Editor/Workflow.Editor.fsproj" />
     <ProjectReference Include="../../src/Workflow.Connectors/Workflow.Connectors.fsproj" />
     <PackageReference Include="Wasmecto" />
