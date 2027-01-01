@@ -135,4 +135,25 @@ let server =
             Expect.equal (Service.tick host 2 (t0 + 51L * 60000L + 30000L) s2 |> Result.map (fun _ -> ())) (Error "worker 1 holds the flows") "one worker at a time"
     ]
 
-let suites : Test list = [ connectors; server ]
+let timers =
+    // a webhook, a wait of 90 seconds, then the dead letters
+    let flow =
+        Graph.ofItems [ n 1 "webhook" [ "path", "/hooks/slow" ]; n 2 "wait" [ "seconds", "90" ]; n 3 "deadletter" []; w 10 1 "out" 2 "in"; w 11 2 "out" 3 "in" ]
+    let t0 = 1000000L
+    let live = Service.empty t0 |> Service.publish 1 "slow" flow |> Result.defaultWith failwith
+    testList "Wait" [
+        testCase "a wait holds the item until its time has run out, and a tick then sends it on" <| fun () ->
+            let s1, started = Service.handle Host.none 1 t0 5L (Request("/hooks/slow", "{\"id\":1}")) live |> Result.defaultWith failwith
+            Expect.equal (List.head started).Run.Waiting.Length 1 "the run waits"
+            Expect.equal (History.outcome (History.find 1 5L s1.History).Value) "waiting" "and the history says so"
+            let early, none = Service.tick Host.none 1 (t0 + 60000L) s1 |> Result.defaultWith failwith
+            Expect.equal none.Length 0 "after 60 seconds nothing has happened"
+            let late, went = Service.tick Host.none 1 (t0 + 91000L) early |> Result.defaultWith failwith
+            Expect.equal went.Length 1 "after 91 seconds the run goes on"
+            Expect.equal (History.outcome (History.find 1 5L late.History).Value) "ran" "to its end"
+            Expect.equal late.Sink.Applied.Length 1 "the dead letters got the item, once"
+            let again, more = Service.tick Host.none 1 (t0 + 200000L) late |> Result.defaultWith failwith
+            Expect.equal more.Length 0 "and a later tick finds nothing to send on"
+    ]
+
+let suites : Test list = [ connectors; server; timers ]

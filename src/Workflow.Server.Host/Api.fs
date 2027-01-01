@@ -70,7 +70,8 @@ module Api =
     /// After a turn: what waits and was not asked yet is sent, and when nothing waits the request is answered.  An answer takes the run up in a turn of its own, from the state as the store has it then
     /// (other requests ran in between), and comes back here.  What is kept between turns is values, so a turn that runs again (its write lost) does the same.
     let rec private proceed (host: Host) (worker: int) (nowMs: unit -> int64) (store: Store) (send: Sender) (reply: Response -> unit) (keys: (int * int64) list) (asked: (int * int64 * int * int) list) (state: State) : unit =
-        let waiting = waitsOf keys state
+        // a timer is the service's own to keep (a later tick goes on with it): the request is answered when nothing that the host has to send or wait for is left
+        let waiting = waitsOf keys state |> List.filter (fun (_, _, _, _, call) -> Connectors.serviceOf call <> "timer")
         let fresh = waiting |> List.filter (fun (f, e, step, k, _) -> not (List.contains (f, e, step, k) asked))
         let asked' = asked @ (fresh |> List.map (fun (f, e, step, k, _) -> f, e, step, k))
         if waiting.IsEmpty then

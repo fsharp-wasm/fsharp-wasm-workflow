@@ -70,6 +70,8 @@ module Dry =
             match scenario, Graph.spec n with
             | Flaky, Some s when s.Category = Connector && attempt = 1 -> Again "no answer in time"
             | Refusing, Some s when s.Outputs |> List.exists (fun p -> p.Route <> Onward) -> Refused "refused (simulated)"
+            // a dry run does not wait: the item goes on at once
+            | _, Some _ when n.Kind = "wait" -> Output(match inputs with (_, v) :: _ -> v | [] -> "")
             | _ -> real n attempt inputs
 
     let private statusOf (events: Event list) (id: int) : Status option =

@@ -73,6 +73,7 @@ module Catalogue =
           make "list" "List" Data "Works on a list in the item: works out a field for each entry, keeps the entries a formula accepts, or counts them." [ Port.input "in" "Item" doc ]
                [ Port.output "out" "Item" doc; Port.output "dead" "Failed" doc |> Port.via Quarantined ]
                [ choice "op" "Do" [ "map"; "filter"; "count" ]; text "path" "List" "lines"; text "formula" "Formula (for each entry)" "=price*quantity"; text "into" "Field" "total" ] false
+          make "wait" "Wait" Logic "Holds the item for a while, then sends it on." [ Port.input "in" "Item" doc ] [ Port.output "out" "Item" doc ] [ number "seconds" "Seconds" "60" ] false
           make "join" "Join" Logic "Waits for its branches: it goes on when the quorum has arrived." [ Port.input "in" "Branches" doc |> Port.many ] [ Port.output "out" "Together" doc ] [ number "quorum" "Branches needed" "2" ] false
           make "approval" "Approval" Logic "Holds the flow until a person decides." [ Port.input "in" "To decide" doc ]
                [ Port.output "approved" "Approved" doc; Port.output "rejected" "Rejected" doc |> Port.via Failed ] [ text "approvers" "Approvers" "finance" ] false

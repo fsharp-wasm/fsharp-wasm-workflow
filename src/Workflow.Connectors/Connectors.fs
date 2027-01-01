@@ -112,13 +112,31 @@ module Connectors =
 
     /// What a waiting step asked, as text for the run to keep: the request, and the NAME of its credential, never what it is worth (the host opens it again when it sends).
     let private wanted (n: Node) (body: string) : string =
-        Json.stringify (JObj [ "method", JStr(Graph.setting n "method"); "url", JStr(Graph.setting n "url"); "body", JStr body; "credential", JStr(Graph.setting n "credential") ])
+        Json.stringify (JObj [ "service", JStr "http"; "method", JStr(Graph.setting n "method"); "url", JStr(Graph.setting n "url"); "body", JStr body; "credential", JStr(Graph.setting n "credential") ])
 
     /// The request that a waiting step asked, with its credential opened by the host, to be sent; `None` for text that is not such a request.
     let request (host: Host) (wanted: string) : HttpCall option =
-        Json.tryParse wanted |> Option.map (fun j ->
+        Json.tryParse wanted |> Option.filter (fun j -> Json.stringOr "service" "http" j = "http") |> Option.map (fun j ->
             let name = Json.stringOr "credential" "" j
             { Method = Json.stringOr "method" "GET" j; Url = Json.stringOr "url" "" j; Body = Json.stringOr "body" "" j; Secret = (if name = "" then "" else host.Secret name |> Option.defaultValue "") })
+
+    /// Which service a waiting step asked: "http" (a request the host sends), "timer" (a time the service keeps: the host is not asked).
+    let serviceOf (call: string) : string = match Json.tryParse call with Some j -> Json.stringOr "service" "http" j | None -> "http"
+
+    let private parseInt64 (s: string) : int64 option = match System.Int64.TryParse s with | true, n -> Some n | _ -> None
+
+    /// A timer that was started at `since`: when it is due (milliseconds) and the item it holds.  `None` for a call that is not a timer or has no start yet.
+    let timerOf (call: string) : (int64 * string) option =
+        match Json.tryParse call with
+        | Some j when Json.stringOr "service" "" j = "timer" ->
+            parseInt64 (Json.stringOr "since" "" j) |> Option.map (fun since -> since + int64 (Json.intOr "seconds" 0 j) * 1000L, Json.stringOr "item" "" j)
+        | _ -> None
+
+    /// The call of a timer that has just begun gets the time it began: the behaviour has no clock, the service has.
+    let stamp (nowMs: int64) (call: string) : string =
+        match Json.tryParse call with
+        | Some(JObj fields as j) when Json.stringOr "service" "" j = "timer" && (Json.field "since" j).IsNone -> Json.stringify (JObj(fields @ [ "since", JStr(string nowMs) ]))
+        | _ -> call
 
     let private http (host: Host) (n: Node) (body: string) : Outcome =
         let name = Graph.setting n "credential"
@@ -141,6 +159,7 @@ module Connectors =
                 | Error why -> Refused why
             match n.Kind with
             | "expression" -> onItem expression
+            | "wait" -> Await(Json.stringify (JObj [ "service", JStr "timer"; "seconds", JNum(float (match Numbers.parseInt (Graph.setting n "seconds") with Some k -> k | None -> 0)); "item", JStr(match inputs with (_, v) :: _ -> v | [] -> "") ]))
             | "json" -> onItem fields
             | "list" -> onItem list
             | "switch" -> onItem switch
