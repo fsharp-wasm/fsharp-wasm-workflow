@@ -4,7 +4,7 @@
 
 ## What we have (2026-12-31)
 
-A flow engine and its editor: 18 kinds of step in six groups with typed ports; the check (faults and cautions, in words); the plan; undo; layers; a dry run as a simulator; retries with a growing delay,
+A flow engine and its editor: 20 kinds of step in six groups with typed ports; the check (faults and cautions, in words); the plan; undo; layers; a dry run as a simulator; retries with a growing delay,
 dead letters, an effect once per key, fenced leases, a run that is a pure function. Triggers that run (slice 1): manual, schedule (cron, in whole minutes since the epoch), webhook (path), and an event of the
 journal (`FSharp.Wasm.Persist.Journal`; the process side raises, a flow reacts).
 
@@ -12,7 +12,7 @@ journal (`FSharp.Wasm.Persist.Journal`; the process side raises, a flow reacts).
 
 | n8n | here |
 |---|---|
-| 400+ integrations | none: a step's behaviour is the host's. Slice 2 brings HTTP, JSON/data, expression, branch/switch/loop/wait, sub-flow, and ports (email, chat, database) that a host fills |
+| 400+ integrations | `Workflow.Connectors` (2027-01-01): HTTP through a host port, JSON fields, formula step, if. Still to come: switch/loop/wait, error branch, sub-flow, text/date helpers, ports for email, chat, database |
 | credentials store | none. Slice 3: sealed, `FSharp.Wasm.Accounts`/Vault, never in a flow file |
 | execution history, re-run, pinned data | none. Slice 4: a record per run in the journal; re-run from a step; pin data |
 | a server that runs active flows | none. Slice 5: one run mode for browser, Node and the edge host |

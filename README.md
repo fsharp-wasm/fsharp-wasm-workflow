@@ -7,7 +7,8 @@ published, and what the editor draws is what the library checks.
 
 | | |
 |---|---|
-| `src/Workflow` | what a flow *is*: the catalogue of steps (18 kinds in six groups) with their ports and settings, the graph, the check (faults and cautions), the plan (the order the steps run in, loops, what a trigger reaches), the edits as operations of `FSharp.Wasm.Edit`, and the engine |
+| `src/Workflow` | what a flow *is*: the catalogue of steps (20 kinds in six groups) with their ports and settings, the graph, the check (faults and cautions), the plan (the order the steps run in, loops, what a trigger reaches), the edits as operations of `FSharp.Wasm.Edit`, and the engine |
+| `src/Workflow.Connectors` | what the steps do: JSON fields (get, set, merge by a path), a formula step on `FSharp.Wasm.Formula`, if, and the HTTP request (success on, a passing fault tried again, a refusal kept); what talks to the world is a port (`Host`) that the browser, the edge host or a test fills |
 | `src/Workflow.Editor` | the editor as a pure model (`Msg → Model`), the geometry of the canvas, the scene it draws with `FSharp.Gui` and `FSharp.Graphics`, the file format, and a *dry run* |
 | `src/Workflow.Browser` | the editor as a browser module (`WorkflowApp.wasm`): one `<canvas>`, the flow kept in local storage |
 | `tests` | the suites (`Wasmecto`: written once, run under .NET and as WebAssembly GC) and the page test in Chromium |

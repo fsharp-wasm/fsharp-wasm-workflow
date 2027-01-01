@@ -47,6 +47,10 @@ module Graph =
         | Some(_, v) -> v
         | None -> p.Default
 
+    /// A setting by its key (its default when none was written), or "" for a kind that has no such setting.
+    let setting (n: Node) (key: string) : string =
+        spec n |> Option.bind (fun s -> s.Params |> List.tryFind (fun p -> p.Key = key)) |> Option.map (value n) |> Option.defaultValue ""
+
     let outPort (n: Node) (name: string) : Port option = spec n |> Option.bind (fun s -> s.Outputs |> List.tryFind (fun p -> p.Name = name))
     let inPort (n: Node) (name: string) : Port option = spec n |> Option.bind (fun s -> s.Inputs |> List.tryFind (fun p -> p.Name = name))
 

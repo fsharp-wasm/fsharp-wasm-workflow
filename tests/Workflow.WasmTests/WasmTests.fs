@@ -4,6 +4,6 @@ module Workflow.Tests.WasmTestsMain
 
 open Wasmecto.Runner
 
-do register (Workflow.Tests.Tests.suites @ Workflow.Tests.EditorTests.suites)
+do register (Workflow.Tests.Tests.suites @ Workflow.Tests.EditorTests.suites @ Workflow.Tests.ConnectorTests.suites)
 
 let wasmecto_run () : int = runRegistered ()

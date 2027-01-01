@@ -68,6 +68,10 @@ module Catalogue =
           make "approval" "Approval" Logic "Holds the flow until a person decides." [ Port.input "in" "To decide" doc ]
                [ Port.output "approved" "Approved" doc; Port.output "rejected" "Rejected" doc |> Port.via Failed ] [ text "approvers" "Approvers" "finance" ] false
           make "transform" "Transform" Data "A short program in a sandbox: it may read its input and write its output, nothing else." [ Port.input "in" "Input" doc ] [ Port.output "out" "Output" doc ] [ text "script" "Script" "return input" ] false
+          make "expression" "Formula" Data "Works out a value from the fields of the item with a formula (like a spreadsheet's), and writes it into a field." [ Port.input "in" "Item" doc ] [ Port.output "out" "Item" doc ]
+               [ text "formula" "Formula" "=price*quantity"; text "into" "Field" "total" ] false
+          make "json" "Fields" Data "Reads a field, sets a field or merges another object into the item." [ Port.input "in" "Item" doc ] [ Port.output "out" "Result" doc ]
+               [ choice "op" "Do" [ "get"; "set"; "merge" ]; text "path" "Field" "customer.name"; text "value" "Value (JSON)" "\"\"" ] false
           make "invoice" "Make invoices" Data "Turns order rows into invoices." [ Port.input "in" "Orders" (PortType.schema Document Schema.orders) ] [ Port.output "out" "Invoices" (PortType.schema Document Schema.invoice) ] [] false
           make "kpi" "Key figures" Data "Folds a stream into figures for a window." [ Port.input "in" "Samples" (PortType.any Tensor) ] [ Port.output "out" "Figures" (PortType.schema Document Schema.kpi) ] [ number "window" "Window, seconds" "60" ] false
           make "decode" "Decode" Media "Frames to tensors." [ Port.input "in" "Frames" (PortType.any Frame) ] [ Port.output "out" "Tensors" (PortType.any Tensor) ] [] false

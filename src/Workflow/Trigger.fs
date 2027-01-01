@@ -19,9 +19,6 @@ type Happening =
 /// Which triggers of a flow a happening starts, and the runs that follow.  Pure: the host owns the clock, the sockets and the journal, and tells the engine what it saw.
 module Trigger =
 
-    let private setting (n: Node) (key: string) : string =
-        Graph.spec n |> Option.bind (fun s -> s.Params |> List.tryFind (fun p -> p.Key = key)) |> Option.map (Graph.value n) |> Option.defaultValue ""
-
     /// `/hooks/orders/` and `/hooks/orders` are one path.
     let private bare (p: string) : string =
         let t = p.Trim()
@@ -37,11 +34,11 @@ module Trigger =
         match n.Kind, h with
         | "manual", ByHand start -> Some start
         | "schedule", Tick minute ->
-            match Cron.parse (setting n "cron") with
+            match Cron.parse (Graph.setting n "cron") with
             | Ok c when Cron.matches c minute -> Some("{\"at\":" + string minute + "}")
             | _ -> None
-        | "webhook", Request(path, body) when bare (setting n "path") = bare path -> Some body
-        | "event", Raised o when named (setting n "event") o.Name -> Some o.Payload
+        | "webhook", Request(path, body) when bare (Graph.setting n "path") = bare path -> Some body
+        | "event", Raised o when named (Graph.setting n "event") o.Name -> Some o.Payload
         | _ -> None
 
     /// The triggers of the flow that this starts, with what each puts out.
@@ -51,7 +48,7 @@ module Trigger =
     /// sixty times; the minute is the run's epoch, so that a tick delivered twice is one run.
     let due (g: Graph) (last: int64) (now: int64) : (int * int64) list =
         g.Nodes |> List.choose (fun n ->
-            match n.Kind, Cron.parse (setting n "cron") with
+            match n.Kind, Cron.parse (Graph.setting n "cron") with
             | "schedule", Ok c ->
                 let rec latest (from: int64) (found: int64 option) (guard: int) : int64 option =
                     match Cron.next c from with

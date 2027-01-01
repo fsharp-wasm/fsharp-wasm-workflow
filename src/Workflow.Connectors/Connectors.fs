@@ -1,0 +1,96 @@
+namespace Workflow.Connectors
+
+open FSharp.Wasm.Data
+open FSharp.Wasm.Formula
+open Workflow
+
+/// A request the host is asked to make.
+type HttpCall = { Method: string; Url: string; Body: string }
+
+/// What came of it: an answer (whatever its status), or no answer at all (the host could not reach the service).
+type HttpAnswer =
+    | Answered of status: int * body: string
+    | Unreachable of reason: string
+
+/// What a flow needs from the world, as ports that the host fills: the browser's fetch, the edge host's adapters, a test's script.  `Other` is for the kinds with no connector here (a query, a mail, the ERP);
+/// it answers `None` for a step it does not serve, and the engine then refuses that step with a reason, it never pretends.
+type Host =
+    { Http: HttpCall -> HttpAnswer
+      Other: Node -> string -> Outcome option }
+
+module Host =
+    /// A host that reaches nothing: every request is unreachable, and no other kind is served.  The dry run and the tests start from it.
+    let none : Host = { Http = (fun _ -> Unreachable "no network"); Other = (fun _ _ -> None) }
+
+module Connectors =
+
+    let private ofValue (v: Value) : Result<Json, string> =
+        match v with
+        | Value.Number n -> Ok(JNum n)
+        | Value.Text s -> Ok(JStr s)
+        | Logical b -> Ok(JBool b)
+        | Blank -> Ok JNull
+        | Err k -> Error("the formula gave " + Value.errorText k)
+
+    let private toValue (j: Json) : Value option =
+        match j with
+        | JNum n -> Some(Value.Number n)
+        | JStr s -> Some(Value.Text s)
+        | JBool b -> Some(Logical b)
+        | JNull -> Some Blank
+        | _ -> None
+
+    /// The first thing that arrived, as JSON, or why it is not.
+    let private item (inputs: (string * string) list) : Result<Json, string> =
+        match inputs with
+        | (_, v) :: _ -> (match Json.parse v with Ok j -> Ok j | Error why -> Error("the item is not JSON: " + why))
+        | [] -> Error "nothing arrived"
+
+    let private refuse (r: Result<Outcome, string>) : Outcome = match r with Ok o -> o | Error why -> Refused why
+
+    /// A formula over the fields of the item: a name in the formula is the field of that name.  A field that is a list or an object is not a value a formula can use (#NAME?).
+    let private expression (n: Node) (j: Json) : Result<Outcome, string> =
+        match Parser.parse (Graph.setting n "formula") with
+        | Error e -> Error("the formula is wrong at " + string e.Position + ": " + e.Message)
+        | Ok f ->
+            let named (_: CellRef) (name: string) : Value option = Fields.get name j |> Option.bind toValue
+            ofValue (Eval.eval { Env.empty with Name = named } (CellRef.create 0 0) f)
+            |> Result.map (fun v -> Output(Json.stringify (Fields.set (Graph.setting n "into") v j)))
+
+    let private fields (n: Node) (j: Json) : Result<Outcome, string> =
+        let path = Graph.setting n "path"
+        match Graph.setting n "op" with
+        | "get" -> (match Fields.get path j with Some v -> Ok(Output(Json.stringify v)) | None -> Error("there is no field " + path))
+        | op ->
+            match Json.parse (Graph.setting n "value") with
+            | Error why -> Error("the value is not JSON: " + why)
+            | Ok v -> Ok(Output(Json.stringify (if op = "set" then Fields.set path v j else Fields.merge v j)))
+
+    let private branch (n: Node) (j: Json) : Result<Outcome, string> =
+        let seen = Fields.get (Graph.setting n "field") j |> Option.map Fields.text |> Option.defaultValue ""
+        Ok(Route((if seen = Graph.setting n "equals" then "then" else "else"), Json.stringify j))
+
+    /// A request: success goes on, a status that may pass (too many requests, the server's fault) or no answer is tried again, any other refusal is kept.
+    let private http (host: Host) (n: Node) (body: string) : Outcome =
+        match host.Http { Method = Graph.setting n "method"; Url = Graph.setting n "url"; Body = body } with
+        | Answered(s, b) when s >= 200 && s < 300 -> Output b
+        | Answered(s, b) when s = 429 || s >= 500 -> Again("the service answered " + string s)
+        | Answered(s, b) -> Refused("the service answered " + string s + ": " + b)
+        | Unreachable why -> Again why
+
+    /// The behaviour of the steps that this library knows (fields, formula, branch, HTTP), and the host's for the rest.
+    let behave (host: Host) : Engine.Behaviour =
+        fun n _ inputs ->
+            let onItem (f: Node -> Json -> Result<Outcome, string>) : Outcome =
+                match item inputs with
+                | Ok j -> refuse (f n j)
+                | Error why -> Refused why
+            match n.Kind with
+            | "expression" -> onItem expression
+            | "json" -> onItem fields
+            | "if" -> onItem branch
+            | "http" -> http host n (match inputs with (_, v) :: _ -> v | [] -> "")
+            | kind ->
+                match host.Other n (match inputs with (_, v) :: _ -> v | [] -> "") with
+                | Some o -> o
+                | None -> Refused("no connector for " + kind + " on this host")
