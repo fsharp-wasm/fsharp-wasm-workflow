@@ -278,6 +278,11 @@ let persistence =
 
 let dryRun =
     testList "Editor dry run" [
+        testCase "the run view shows what each step put out, under the line that says it ran" <| fun () ->
+            withRun Calm Model.example <| fun r ->
+                let ranAt = r.Lines |> List.findIndex (fun l -> l.Contains "Query ran")
+                Expect.isTrue (r.Lines.[ranAt + 1].StartsWith "    ") "the data is under the line, indented"
+                Expect.isTrue (r.Lines.[ranAt + 1].Contains "query(") "and it is what the step put out"
         testCase "a calm run posts the invoices: nothing is kept and nobody is told" <| fun () ->
             withRun Calm Model.example <| fun r ->
                 Expect.isTrue (r.Taken |> List.contains (4, "out")) "the ERP's normal way"

@@ -17,8 +17,8 @@ const UNDO = 0, REDO = 1, REMOVE = 2, ARRANGE = 3, FIT = 4, ZOOM_OUT = 5, ZOOM_I
 const CALM = 0, FLAKY = 1, REFUSING = 2, START = 3;
 // the tabs of the inspector
 const SETTINGS = 0, PROBLEMS = 1, RUN = 2;
-// the palette lists the catalogue in order: the first entry is a trigger (it has no input, so a wire cannot be made to it), the fifth is the first connector (the query, which takes a signal), the sixth the HTTP request (which takes a document)
-const TRIGGER = 0, QUERY = 4, HTTP = 5;
+// the palette lists the catalogue in order: the first entry is a trigger (it has no input, so a wire cannot be made to it), the sixth is the first connector (the query, which takes a signal), the seventh the HTTP request (which takes a document, and a trigger)
+const TRIGGER = 0, QUERY = 5, HTTP = 6;
 // the example flow: schedule 1, query 2, invoice 3, erp 4, dead letters 5, notify 6; five wires.  The controls of the steps are in that order: the ERP is the fourth, and three wires are on it
 const ERP = 3;
 

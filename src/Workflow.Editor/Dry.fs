@@ -84,6 +84,12 @@ module Dry =
         | Pinned s -> who s + " did not run: its kept answer was used"
         | Awaiting(s, _) -> who s + " asked and is waiting for the answer"
 
+    /// What a step put out, under the line that says it ran: the execution view shows the data, not only that something happened.
+    let private shown (r: Run) (e: Event) : string list =
+        match e with
+        | Ran(step, port) when port <> "" -> r.Out |> List.tryFind (fun (s, p, _) -> s = step && p = port) |> Option.map (fun (_, _, payload) -> "    " + payload) |> Option.toList
+        | _ -> []
+
     /// The run of a flow that can run (no fault in the check), or why not.
     let run (scenario: Scenario) (items: Item list) : Result<Report, string> =
         let g = Graph.ofItems items
@@ -94,4 +100,4 @@ module Dry =
             | Ok(lease, _) ->
                 let r = Engine.execute Retry.standard (behave scenario) lease 1 1L Sink.empty g start
                 let status = g.Nodes |> List.choose (fun n -> statusOf r.Events n.Id |> Option.map (fun s -> n.Id, s))
-                Ok { Scenario = scenario; Status = status; Taken = r.Out |> List.map (fun (a, p, _) -> a, p); Lines = r.Events |> List.map (describe g); WaitedMs = r.WaitedMs }
+                Ok { Scenario = scenario; Status = status; Taken = r.Out |> List.map (fun (a, p, _) -> a, p); Lines = r.Events |> List.collect (fun e -> describe g e :: shown r e); WaitedMs = r.WaitedMs }
