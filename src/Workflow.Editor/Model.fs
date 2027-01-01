@@ -44,6 +44,8 @@ type Model =
       InspectorScroll: float32
       Scenario: Scenario
       Report: Report option
+      /// the last run that was made, kept through edits (the report is not): what a test of one step starts from
+      Last: Report option
       Toast: string option
       Fitted: bool }
 
@@ -93,6 +95,8 @@ type Msg =
     | InspectorScrolled of float32
     | Choose of Scenario
     | StartRun
+    /// run the step again on what the last run gave it, and what follows
+    | TestStep of int
     | StopRun
     | SaveFile
     | CopyFlow
@@ -170,6 +174,7 @@ module Model =
           InspectorScroll = 0.0f
           Scenario = Calm
           Report = None
+          Last = None
           Toast = None
           Fitted = false }
 
@@ -202,7 +207,7 @@ module Model =
             | Error why -> { m with Toast = Some why }
 
     let private replace (items: Item list) (m: Model) : Model =
-        keep { m with Items = items; History = History.create limit; Selected = []; Report = None; Connect = None; Gesture = NoGesture; Live = Gesture.none }
+        keep { m with Items = items; History = History.create limit; Selected = []; Report = None; Last = None; Connect = None; Gesture = NoGesture; Live = Gesture.none }
 
     let private say (text: string) (m: Model) : Model = { m with Toast = Some text }
 
@@ -470,7 +475,11 @@ module Model =
         | Choose s -> { m with Scenario = s; Report = None }
         | StartRun ->
             (match Dry.run m.Scenario m.Items with
-             | Ok r -> { m with Report = Some r; Tab = Run; Sheet = (if Layout.isWide m.Window then m.Sheet else InspectorSheet) }
+             | Ok r -> { m with Report = Some r; Last = Some r; Tab = Run; Sheet = (if Layout.isWide m.Window then m.Sheet else InspectorSheet) }
+             | Error why -> { say why m with Tab = Problems; Sheet = (if Layout.isWide m.Window then m.Sheet else InspectorSheet) })
+        | TestStep id ->
+            (match Dry.test m.Scenario m.Items m.Last id with
+             | Ok r -> { m with Report = Some r; Last = Some r; Tab = Run; Sheet = (if Layout.isWide m.Window then m.Sheet else InspectorSheet) }
              | Error why -> { say why m with Tab = Problems; Sheet = (if Layout.isWide m.Window then m.Sheet else InspectorSheet) })
         | StopRun -> { m with Report = None }
         | SaveFile ->
