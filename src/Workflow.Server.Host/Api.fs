@@ -30,32 +30,43 @@ module Api =
         | Some n -> int64 n
         | None -> int64 (Journal.count s.History)
 
+    // what a handler of the contract knows beside its parameters: the host's ports, who this instance is, the clock, the store, and the state as it was read for this request
+    type private Context = { Host: Host; Worker: int; NowMs: int64; Store: Store; State: State }
+
+    let private handlers : FSharp.Wasm.Api.Handler<Context> list =
+        [ FSharp.Wasm.Api.Api.on Contract.flows (fun c () () ->
+            Ok(JArr(c.State.Flows |> List.map (fun f -> JObj [ "id", JNum(float f.Id); "name", JStr f.Name; "steps", JNum(float f.Graph.Nodes.Length) ]))))
+          FSharp.Wasm.Api.Api.on Contract.publish (fun c (id, name) file ->
+            match FlowFile.ofJson (Json.stringify file) with
+            | None -> Error(FSharp.Wasm.Api.Fault.create 400 "the body is not a flow file")
+            | Some items ->
+                match Service.publish id (name |> Option.defaultValue ("flow " + string id)) (Graph.ofItems items) c.State with
+                | Ok after -> Codec.save c.Store (Some c.State) after; Ok(JObj [ "published", JNum(float id) ])
+                | Error why -> Error(FSharp.Wasm.Api.Fault.create 400 why))
+          FSharp.Wasm.Api.Api.on Contract.runs (fun c flow () -> Ok(JArr(History.ofFlow flow c.State.History |> List.map runJson)))
+          FSharp.Wasm.Api.Api.on Contract.tick (fun c () () ->
+            match Service.tick c.Host c.Worker c.NowMs c.State with
+            | Ok(after, started) -> Codec.save c.Store (Some c.State) after; Ok(JObj [ "runs", JArr(started |> List.map startedJson) ])
+            | Error why -> Error(FSharp.Wasm.Api.Fault.create 503 why)) ]
+
     /// `worker` is this instance of the service (a lease is one worker's right to run the flows for a while); `nowMs` the host's clock.
     let route (host: Host) (worker: int) (nowMs: int64) (store: Store) (req: Request) : Response =
         let s = Codec.load store nowMs
-        let ran (result: Result<State * Started list, string>) : Response =
-            match result with
+        match req.Method, Http.segments req.Path with
+        | "GET", [ "healthz" ] -> Http.text 200 "ok"
+        | _, "hooks" :: _ ->
+            match Service.handle host worker nowMs (epochOf req s) (Request(req.Path, req.Body)) s with
             | Ok(after, started) ->
                 Codec.save store (Some s) after
                 Http.json 200 (JObj [ "runs", JArr(started |> List.map startedJson) ])
             | Error why -> Http.json 503 (JObj [ "error", JStr why ])
-        match req.Method, Http.segments req.Path with
-        | "GET", [ "healthz" ] -> Http.text 200 "ok"
-        | "GET", [ "api"; "flows" ] -> Http.json 200 (JArr(s.Flows |> List.map (fun f -> JObj [ "id", JNum(float f.Id); "name", JStr f.Name; "steps", JNum(float f.Graph.Nodes.Length) ])))
-        | "PUT", [ "api"; "flows"; id ] ->
-            match Numbers.parseInt id, FlowFile.ofJson req.Body with
-            | Some n, Some items ->
-                match Service.publish n (Http.query "name" req |> Option.defaultValue ("flow " + id)) (Graph.ofItems items) s with
-                | Ok after -> Codec.save store (Some s) after; Http.json 200 (JObj [ "published", JNum(float n) ])
-                | Error why -> Http.badRequest why
-            | _ -> Http.badRequest "expected a flow id in the path and a flow file in the body"
-        | "GET", [ "api"; "runs" ] ->
-            match Http.query "flow" req |> Option.bind Numbers.parseInt with
-            | Some f -> Http.json 200 (JArr(History.ofFlow f s.History |> List.map runJson))
-            | None -> Http.badRequest "expected ?flow=<id>"
-        | "POST", [ "api"; "tick" ] -> ran (Service.tick host worker nowMs s)
-        | _, "hooks" :: _ -> ran (Service.handle host worker nowMs (epochOf req s) (Request(req.Path, req.Body)) s)
-        | _ -> Http.notFound
+        | _ ->
+            // the contract's endpoints; the query arrives decoded from the host and the contract reads it percent-encoded
+            let incoming : FSharp.Wasm.Api.Incoming =
+                { Method = req.Method; Path = req.Path; Query = req.Query |> List.map (fun (k, v) -> FSharp.Wasm.Api.Url.encode k, FSharp.Wasm.Api.Url.encode v); Body = req.Body }
+            match FSharp.Wasm.Api.Api.serve handlers { Host = host; Worker = worker; NowMs = nowMs; Store = store; State = s } incoming with
+            | Some reply -> Http.respond reply.Status "application/json; charset=utf-8" (Text reply.Body)
+            | None -> Http.notFound
 
     /// How the host sends a request of the service's own and hands the answer back in a later turn (`Host.send` in a module of the edge; a script in the tests).
     type Outgoing =

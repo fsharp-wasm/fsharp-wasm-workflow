@@ -10,9 +10,11 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Service.fs" />
+    <Compile Include="Contract.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Workflow/Workflow.fsproj" />
     <ProjectReference Include="../Workflow.Connectors/Workflow.Connectors.fsproj" />
+    <PackageReference Include="FSharp.Wasm.Api" />
   </ItemGroup>
 </Project>
