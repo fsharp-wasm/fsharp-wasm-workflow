@@ -7,10 +7,12 @@ import { serve, launch, checker } from '@fsharp-wasm/runtime/testing';
 const { server, base } = await serve(fileURLToPath(new URL('../..', import.meta.url)));
 const { check, failures } = checker();
 const { browser, page, errors } = await launch();
+const logs = [];
+page.on('console', (m) => logs.push(m.text()));
 const shot = process.env.WORKFLOW_SHOTS ?? '';
 
 // what `probeX`/`probeY` count
-const STEP = 0, ENTRY = 1, TOOL = 2, RUN_BUTTON = 3, TAB = 4, RUN_PANEL = 5, DELETE = 6, TEST = 7;
+const STEP = 0, ENTRY = 1, TOOL = 2, RUN_BUTTON = 3, TAB = 4, RUN_PANEL = 5, DELETE = 6, TEST = 7, ADDRESS = 8, LOAD = 9, FIRST_RUN = 10;
 // the tools of the toolbar of a wide window, in order
 const UNDO = 0, REDO = 1, REMOVE = 2, ARRANGE = 3, FIT = 4, ZOOM_OUT = 5, ZOOM_IN = 6, HAND = 7, NEW = 8, SAVE = 9;
 // the buttons of the Run tab: the three scenarios, then the run
@@ -198,6 +200,28 @@ try {
   await click(TAB, 2);
   check('and the buttons of the Run tab', (await high(RUN_PANEL, 0)) >= 43.5 && (await high(RUN_PANEL, 3)) >= 43.5, `${await high(RUN_PANEL, 0)} ${await high(RUN_PANEL, 3)}`);
 
+  // ── the service: the page asks for the runs of a flow with the token that is its own ──────────────────────────────────────────────────────
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await open();
+  const TOKEN = 'S3CRET-TOKEN-1234567890';
+  await page.evaluate((t) => localStorage.setItem('fsharp-wasm-workflow/token', t), TOKEN);
+  const seen = [];
+  await page.route('**/api/runs**', async (route) => {
+    seen.push({ url: route.request().url(), authorization: route.request().headers()['authorization'] ?? null });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ epoch: '7', at: '1000', trigger: 1, outcome: 'ran', waitedMs: 0, waiting: [], out: [{ step: 1, port: 'out', payload: '{}' }] }]) });
+  });
+  await click(TAB, RUN);
+  await click(ADDRESS, 0);
+  await page.waitForTimeout(400);
+  await page.keyboard.type(base);
+  await page.waitForTimeout(300);
+  await snap('service-typed');
+  await click(LOAD, 0);
+  await page.waitForTimeout(800);
+  await snap('service-loaded');
+  check('the page asks the service for the runs of the flow by the shared contract, with the token in the header', seen.length === 1 && seen[0].url.includes('/api/runs?flow=1') && seen[0].authorization === `Bearer ${TOKEN}`, JSON.stringify(seen));
+  check('the runs that came are listed, one button each', (await where(FIRST_RUN, 0)) !== null);
+  check('the token is in no line that the page logged, and in no error', !logs.concat(errors).some((l) => l.includes(TOKEN)), 'the token was logged');
   check('no error reached the page', errors.length === 0, errors.join(' | '));
   check('an update of the model is quick', (await ex('updateMs')) < 50, String(await ex('updateMs')));
 } finally {

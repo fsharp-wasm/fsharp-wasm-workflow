@@ -14,7 +14,9 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Workflow.Editor/Workflow.Editor.fsproj" />
+    <ProjectReference Include="../Workflow.Server/Workflow.Server.fsproj" />
     <PackageReference Include="FSharp.Graphics.Canvas" />
     <PackageReference Include="FSharpWasmRuntime" />
+    <PackageReference Include="FSharpWasmRuntime.Store" />
   </ItemGroup>
 </Project>

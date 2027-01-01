@@ -20,11 +20,38 @@ open Workflow.Editor
 /// What the editor asks of the browser: the flow is kept in the page's local storage (the one place a flow lives until there is a server), a file is downloaded, text goes on the clipboard.
 let private storageKey = "fsharp-wasm-workflow/flow"
 
+/// Where an answer of the service goes back to: the editor, which does not exist yet when the env is made.
+type private Back() =
+    let mutable send : Msg -> unit = ignore
+    member _.Send
+        with get () = send
+        and set (f: Msg -> unit) = send <- f
+
+let private back = Back()
+
+/// The token of the service is the page's own: it is kept in local storage under this key by whoever runs the page, it is put into the header of the request, and it does not pass through the editor's model, its
+/// history or what it says.
+let private tokenKey = "fsharp-wasm-workflow/token"
+
+/// The runs of a flow at the service: the endpoint of the shared contract, called with the browser's fetch.  The answer goes back to the editor as `RunsLoaded`.
+let private askForRuns (address: string) (flow: int) : unit =
+    let token = Browser.Storage.Local.get tokenKey
+    let client = FSharp.Wasm.Api.Client.create Browser.Stores.http address
+    let client = if isNull token || token = "" then client else FSharp.Wasm.Api.Client.withHeader "authorization" ("Bearer " + token) client
+    FSharp.Wasm.Api.Client.call client Workflow.Server.Contract.runs flow () (fun answer ->
+        back.Send(
+            RunsLoaded(
+                match answer with
+                | Ok(FSharp.Wasm.Data.JArr runs) -> Ok(runs |> List.map FSharp.Wasm.Data.Json.stringify)
+                | Ok _ -> Error "that is not a list of runs"
+                | Error fault -> Error(string fault.Status + " " + fault.Message))))
+
 let private env : Env =
     { Remember = fun json -> Browser.Storage.Local.set storageKey json
       Recall = fun () -> (let v = Browser.Storage.Local.get storageKey in if isNull v then "" else v)
       Download = fun name text -> Browser.Files.download name "application/json" text
-      Copy = fun text -> Browser.Clipboard.writeText text ignore ignore }
+      Copy = fun text -> Browser.Clipboard.writeText text ignore ignore
+      Runs = askForRuns }
 
 /// All mutable state of the page, in one object (a module-level `let mutable` is a wasm global; this keeps it together).
 type Page() =
@@ -45,7 +72,7 @@ type Page() =
         host.Frame(nowMs, false, 0.0f, fun time size -> app.Build(time, size))
 
     /// The centre of the n-th element of a kind, as the scene is drawn now: where a test clicks.  The kinds: 0 a step of the flow, 1 an entry of the palette, 2 a tool of the toolbar,
-    /// 3 the button that runs the flow in the toolbar, 4 a tab of the inspector, 5 a button of the Run tab (the three scenarios, then the run), 6 the button that deletes in the inspector, 7 the button that tests a step in the inspector.
+    /// 3 the button that runs the flow in the toolbar, 4 a tab of the inspector, 5 a button of the Run tab (the three scenarios, then the run), 6 the button that deletes in the inspector, 7 the button that tests a step in the inspector, 8 the address field of the service, 9 its button that loads the runs, 10 the first run that it listed.
     member this.ProbeBounds(kind: int, n: int) : Rect option =
         let scene = app.Build(0.0f, this.Size)
         let nodes = SemanticTree.collect (Resolve.resolve text 10000.0f scene)
@@ -58,6 +85,9 @@ type Page() =
             | 4 -> s.Role = Role.Tab
             | 5 -> s.Id.StartsWith "run/"
             | 7 -> s.Id = "inspector/test"
+            | 8 -> s.Id = "service/address"
+            | 9 -> s.Id = "service/load"
+            | 10 -> s.Id = "service/run-0"
             | _ -> s.Id = "inspector/delete"
         let found = nodes |> Array.filter (fun n -> wanted n.Info && n.Visible)
         if n < 0 || n >= found.Length then None else Some found.[n].Bounds
@@ -82,6 +112,9 @@ type Page() =
         | None -> None
 
 let private page = Page()
+
+// the service's answers go to the editor
+back.Send <- page.App.Dispatch
 
 [<CompiledName("start")>]
 let start () : unit = Gfx.init "gfx"

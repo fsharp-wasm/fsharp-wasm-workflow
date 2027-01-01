@@ -1,6 +1,7 @@
 namespace Workflow.Editor
 
 open FSharp.Math
+open FSharp.Wasm.Data
 open FSharp.Wasm.Edit
 open FSharp.Graphics.Interact
 open FSharp.Gui
@@ -50,6 +51,11 @@ type Model =
       Last: Report option
       /// the process that is shown in its tab (plain values: the editor holds no process type beyond this record)
       Outline: Workflow.Process.Outline option
+      /// the address of the service that keeps the flows and their runs, and the number of the flow there (both as typed)
+      Service: string
+      ServiceFlow: string
+      /// the runs that the service gave, each one as text (one run of `GET /api/runs`)
+      RunList: string list
       Toast: string option
       Fitted: bool }
 
@@ -62,10 +68,12 @@ type Env =
       /// gives the person a file: its name and its text
       Download: string -> string -> unit
       /// puts text on the clipboard
-      Copy: string -> unit }
+      Copy: string -> unit
+      /// asks the service at this address for the runs of the flow with this id; the answer comes later as `RunsLoaded`.  The token is the host's own and never passes through the model
+      Runs: string -> int -> unit }
 
 module Env =
-    let none : Env = { Remember = ignore; Recall = (fun () -> ""); Download = (fun _ _ -> ()); Copy = ignore }
+    let none : Env = { Remember = ignore; Recall = (fun () -> ""); Download = (fun _ _ -> ()); Copy = ignore; Runs = (fun _ _ -> ()) }
 
 type Msg =
     | Gui of UiMsg
@@ -105,6 +113,12 @@ type Msg =
     | ShowRun of string
     /// show a process (its outline, as `Audit.outline` gives it) in its own tab
     | ShowProcess of Workflow.Process.Outline
+    | SetService of string
+    | SetServiceFlow of string
+    /// ask the service for the runs of the flow
+    | LoadRuns
+    /// what the service answered: the runs as text, or why not
+    | RunsLoaded of Result<string list, string>
     | StopRun
     | SaveFile
     | CopyFlow
@@ -184,6 +198,9 @@ module Model =
           Report = None
           Last = None
           Outline = None
+          Service = ""
+          ServiceFlow = "1"
+          RunList = []
           Toast = None
           Fitted = false }
 
@@ -405,6 +422,8 @@ module Model =
     let private fieldOf (m: Model) : (string * (string -> Msg)) option =
         match m.Focus with
         | Some "palette/query" -> Some(m.Query, Query)
+        | Some "service/address" -> Some(m.Service, SetService)
+        | Some "service/flow" -> Some(m.ServiceFlow, SetServiceFlow)
         | Some "inspector/title" -> single m |> Option.map (fun n -> n.Title, (fun t -> Rename(n.Id, t)))
         | Some f when f.StartsWith "param/" ->
             let key = f.Substring 6
@@ -495,6 +514,14 @@ module Model =
              | Some r -> { m with Report = Some r; Tab = Run; Sheet = (if Layout.isWide m.Window then m.Sheet else InspectorSheet) }
              | None -> say "That is not a run of the server." m)
         | ShowProcess o -> { m with Outline = Some o; Tab = ProcessTab; InspectorScroll = 0.0f; Sheet = (if Layout.isWide m.Window then m.Sheet else InspectorSheet) }
+        | SetService a -> { m with Service = a }
+        | SetServiceFlow f -> { m with ServiceFlow = f }
+        | LoadRuns ->
+            (match Numbers.parseInt (m.ServiceFlow.Trim()) with
+             | Some flow when m.Service.Trim() <> "" -> env.Runs (m.Service.Trim()) flow; say "Asking the service for the runs..." m
+             | _ -> say "Write the address of the service and the number of the flow." m)
+        | RunsLoaded(Ok runs) -> { say (string runs.Length + (if runs.Length = 1 then " run" else " runs") + " from the service") m with RunList = runs }
+        | RunsLoaded(Error why) -> say ("The service did not give the runs: " + why) m
         | StopRun -> { m with Report = None }
         | SaveFile ->
             env.Download "workflow.json" (Persist.toJson m.Items)

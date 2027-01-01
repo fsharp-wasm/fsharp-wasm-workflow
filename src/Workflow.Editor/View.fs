@@ -11,6 +11,7 @@ open FSharp.Graphics.Icons
 open FSharp.Graphics.Interact
 open FSharp.Wasm.Icons
 open FSharp.Gui
+open FSharp.Wasm.Data
 open Workflow
 
 /// What the editor draws: the toolbar, the palette, the canvas with its steps and wires, the inspector and the status bar.  Every size and place comes from `Geo` and `Layout`, which the pointer reads too.
@@ -452,10 +453,22 @@ module View =
                 let sum, sumH = paragraph ui 12.0f th.Text width summary
                 let lines = r.Lines |> List.map (fun l -> paragraph ui 11.0f th.TextMuted width l)
                 [ Label.view ui Label.Heading "Last run", 22.0f; sum, sumH; stack 6.0f lines ]
+        // the runs that a service has kept, asked for by the address and the number of the flow (the token is the page's own: it is not here)
+        let runLabel (text: string) : string =
+            match Json.tryParse text with
+            | Some j -> "Run " + Json.stringOr "epoch" "?" j + ": " + Json.stringOr "outcome" "?" j
+            | None -> "A run"
+        let service =
+            [ Label.view ui Label.Caption "Service", 16.0f
+              field ui "Address" (TextField.viewNamed ui "service/address" "Address of the service" (fun t -> ui.Send(SetService t)) { Value = m.Service; Placeholder = "https://"; Width = Properties.Width })
+              field ui "Flow number" (TextField.viewNamed ui "service/flow" "Number of the flow at the service" (fun t -> ui.Send(SetServiceFlow t)) { Value = m.ServiceFlow; Placeholder = "1"; Width = Properties.Width })
+              button ui "service/load" "Load runs" Button.Secondary width true LoadRuns, th.ControlHeight ]
+            @ (m.RunList |> List.mapi (fun i text -> button ui ("service/run-" + string i) (runLabel text) Button.Secondary width true (ShowRun text), th.ControlHeight))
         stack 12.0f ([ Label.view ui Label.Caption "Scenario", 16.0f ]
                      @ (Dry.scenarios |> List.map (fun s -> scenario s, th.ControlHeight))
                      @ [ button ui "run/start" "Dry run" Button.Primary width true StartRun, th.ControlHeight; note, noteH ]
-                     @ report)
+                     @ report
+                     @ service)
 
     /// A process in words: its states (where it starts, where it ends, what is frozen), its steps (who may take them, what the button says) and what is wrong with it.
     let private processTab (ui: Ui<Msg>) (m: Model) (width: float32) : Scene * float32 =

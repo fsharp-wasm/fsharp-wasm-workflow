@@ -327,6 +327,23 @@ let dryRun =
             Expect.equal m1.Tab ProcessTab "the tab opens"
             Expect.equal m1.Outline (Some outline) "with the outline"
             Expect.equal (m1 |> send Env.none [ Msg.ShowTab Run ]).Tab Run "and the other tabs are still there"
+        testCase "the editor asks the service for the runs of a flow and lists what comes, and the token is not the editor's" <| fun () ->
+            let asked = ResizeArray<string * int>()
+            let env = { Env.none with Runs = fun address flow -> asked.Add((address, flow)) }
+            let m0 = open_ wide Model.example
+            Expect.equal (m0 |> send env [ Msg.LoadRuns ]).Toast (Some "Write the address of the service and the number of the flow.") "no address: no request, and a word about it"
+            Expect.equal asked.Count 0 "nothing was asked"
+            let m1 = m0 |> send env [ Msg.SetService "https://flows.example"; Msg.SetServiceFlow "3"; Msg.LoadRuns ]
+            Expect.equal (List.ofSeq asked) [ "https://flows.example", 3 ] "the address and the number of the flow, and nothing else: there is no token in the model to pass"
+            let run = "{\"epoch\":\"7\",\"outcome\":\"ran\",\"out\":[]}"
+            let m2 = m1 |> send env [ Msg.RunsLoaded(Ok [ run ]) ]
+            Expect.equal m2.RunList [ run ] "the runs that came"
+            Expect.equal m2.Toast (Some "1 run from the service") "and the person is told"
+            Expect.isTrue ((m1 |> send env [ Msg.RunsLoaded(Error "401 not signed in") ]).Toast.Value.Contains "401") "a refusal of the service is said in the words it gave"
+        testCase "the address of the service is typed into its field, and so is the number of the flow" <| fun () ->
+            let m = open_ wide Model.example |> send Env.none [ Msg.Gui(UiMsg.Focus "service/address"); Msg.Typed "http://x"; Msg.Gui(UiMsg.Focus "service/flow"); Msg.Key "Backspace"; Msg.Typed "4" ]
+            Expect.equal m.Service "http://x" "what was typed is the address"
+            Expect.equal m.ServiceFlow "4" "and the number replaced the one that was there"
         testCase "a calm run posts the invoices: nothing is kept and nobody is told" <| fun () ->
             withRun Calm Model.example <| fun r ->
                 Expect.isTrue (r.Taken |> List.contains (4, "out")) "the ERP's normal way"
