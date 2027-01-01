@@ -281,7 +281,7 @@ let dryRun =
         testCase "the run view shows what each step put out, under the line that says it ran" <| fun () ->
             withRun Calm Model.example <| fun r ->
                 let ranAt = r.Lines |> List.findIndex (fun l -> l.Contains "Query ran")
-                Expect.isTrue (r.Lines.[ranAt + 1].StartsWith "    ") "the data is under the line, indented"
+                Expect.isTrue (r.Lines.[ranAt + 1].StartsWith "→ ") "the data is under the line, with an arrow"
                 Expect.isTrue (r.Lines.[ranAt + 1].Contains "\"query\":true") "and it is what the step put out: the item, marked"
         testCase "the dry run runs the real steps: a formula works out its field, a branch reads its field, a request echoes" <| fun () ->
             let p (id: int) (kind: string) (ps: (string * string) list) : Item = N { Id = id; Kind = kind; Title = ""; X = 0.0f; Y = 0.0f; Params = ps }
@@ -292,7 +292,7 @@ let dryRun =
             withRun Calm flow <| fun r ->
                 Expect.isTrue (r.Lines |> List.exists (fun l -> l.Contains "\"total\":10")) "price times quantity, worked out by the formula step"
                 Expect.isTrue (r.Taken |> List.contains (3, "then")) "the branch read the field it was given and went the way for 10"
-                Expect.isTrue (r.Lines |> List.exists (fun l -> l.StartsWith "    " && l.Contains "\"total\":10") && r.Taken |> List.contains (4, "out")) "and the request went out and came back"
+                Expect.isTrue (r.Lines |> List.exists (fun l -> l.StartsWith "→ " && l.Contains "\"total\":10") && r.Taken |> List.contains (4, "out")) "and the request went out and came back"
         testCase "a step is tested on what the last run gave it: change a setting, test, and only that step and what follows run again" <| fun () ->
             let p (id: int) (kind: string) (ps: (string * string) list) : Item = N { Id = id; Kind = kind; Title = ""; X = float32 id * 300.0f; Y = 0.0f; Params = ps }
             let w (id: int) (a: int) (ap: string) (b: int) (bp: string) : Item = E { Id = id; From = a; FromPort = ap; To = b; ToPort = bp }
@@ -317,6 +317,16 @@ let dryRun =
             Expect.equal (word (stateOf r 2)) "waiting: waiting for an answer, try 2" "the request waits for its answer"
             Expect.isTrue (r.Lines.Head.Contains "Run 7: waiting") "the run tab names the run"
             Expect.equal (open_ wide flow |> send Env.none [ Msg.ShowRun "not a run" ]).Report None "text that is not a run shows nothing"
+        testCase "a process is shown in its own tab, from its outline, and the tab is there only when there is one" <| fun () ->
+            let outline : Workflow.Process.Outline =
+                { Name = "Budget"; States = [ "Draft", true, false, false; "Approved", false, true, false ]
+                  Edges = [ "Draft", "Approved", "approve", "finance", "Approve" ]; Problems = [] }
+            let m0 = open_ wide Model.example
+            Expect.equal m0.Outline None "none at first"
+            let m1 = m0 |> send Env.none [ Msg.ShowProcess outline ]
+            Expect.equal m1.Tab ProcessTab "the tab opens"
+            Expect.equal m1.Outline (Some outline) "with the outline"
+            Expect.equal (m1 |> send Env.none [ Msg.ShowTab Run ]).Tab Run "and the other tabs are still there"
         testCase "a calm run posts the invoices: nothing is kept and nobody is told" <| fun () ->
             withRun Calm Model.example <| fun r ->
                 Expect.isTrue (r.Taken |> List.contains (4, "out")) "the ERP's normal way"
@@ -390,9 +400,12 @@ let screen =
         testCase "every control is a target of the touch size on a phone" <| fun () ->
             let h = host phone Model.example
             click h phone "tools/steps"
+            // the entries of the palette that are cut by the bottom of the list have a smaller box: the first ones are whole
+            let whole (id: string) = not (id.StartsWith "add-") || id = "add-" + (List.head (Catalogue.ofCategory (List.head Catalogue.categories))).Kind
             for s in SemanticTree.collect (Resolve.resolve TextEngine.approximate 10000.0f (h.Build(0.0f, phone))) do
-                if s.Info.Role = Role.Button && s.Info.Id <> "" && not (s.Info.Id.StartsWith "node-") && not (s.Info.Id.StartsWith "wire-") && s.Visible then
-                    Expect.isTrue (s.Bounds.H >= 44.0f - 0.5f || s.Bounds.W >= 44.0f - 0.5f) (s.Info.Id + " is not a small target")
+                if s.Info.Role = Role.Button && s.Info.Id <> "" && not (s.Info.Id.StartsWith "node-") && not (s.Info.Id.StartsWith "wire-") && s.Visible && whole s.Info.Id then
+                    // the height, not "the height or the width": a wide button that is 35 px high is still a small target for a thumb
+                    Expect.isTrue (s.Bounds.H >= 44.0f - 0.5f) (s.Info.Id + " is " + string s.Bounds.H + " px high")
     ]
 
 let suites : Test list = [ model; editing; persistence; dryRun; screen ]

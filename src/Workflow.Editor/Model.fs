@@ -11,6 +11,8 @@ type Tab =
     | Settings
     | Problems
     | Run
+    /// a process beside the flow: its states and steps, as a host handed it over
+    | ProcessTab
 
 /// A narrow window shows one panel at a time over the canvas.
 type Sheet =
@@ -46,6 +48,8 @@ type Model =
       Report: Report option
       /// the last run that was made, kept through edits (the report is not): what a test of one step starts from
       Last: Report option
+      /// the process that is shown in its tab (plain values: the editor holds no process type beyond this record)
+      Outline: Workflow.Process.Outline option
       Toast: string option
       Fitted: bool }
 
@@ -99,6 +103,8 @@ type Msg =
     | TestStep of int
     /// show a run of the server (one run of `GET /api/runs`, as text) on the canvas
     | ShowRun of string
+    /// show a process (its outline, as `Audit.outline` gives it) in its own tab
+    | ShowProcess of Workflow.Process.Outline
     | StopRun
     | SaveFile
     | CopyFlow
@@ -177,6 +183,7 @@ module Model =
           Scenario = Calm
           Report = None
           Last = None
+          Outline = None
           Toast = None
           Fitted = false }
 
@@ -487,6 +494,7 @@ module Model =
             (match Dry.ofRun m.Scenario (Graph.ofItems m.Items) text with
              | Some r -> { m with Report = Some r; Tab = Run; Sheet = (if Layout.isWide m.Window then m.Sheet else InspectorSheet) }
              | None -> say "That is not a run of the server." m)
+        | ShowProcess o -> { m with Outline = Some o; Tab = ProcessTab; InspectorScroll = 0.0f; Sheet = (if Layout.isWide m.Window then m.Sheet else InspectorSheet) }
         | StopRun -> { m with Report = None }
         | SaveFile ->
             env.Download "workflow.json" (Persist.toJson m.Items)

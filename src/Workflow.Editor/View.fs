@@ -442,7 +442,7 @@ module View =
         let g = Model.graph m
         let scenario (s: Scenario) =
             Button.view ui ("run/" + Dry.name s) { Button.make (Dry.name s) (fun () -> ui.Send(Choose s)) with Variant = (if m.Scenario = s then Button.Primary else Button.Secondary); Width = ValueSome width }
-        let note, noteH = paragraph ui 11.0f th.TextMuted width "A dry run: the steps are not connected to anything. What a service answers is what the scenario above says, so this shows the retries, the dead letters and the joins, not a real service."
+        let note, noteH = paragraph ui 11.0f th.TextMuted width "A dry run: the steps work on a sample item as they do on a server (fields, formulas, branches), but nothing is connected to anything. What a service answers is what the scenario above says, so this shows the retries, the dead letters and the joins, not a real service."
         let report =
             match m.Report with
             | None -> []
@@ -457,6 +457,24 @@ module View =
                      @ [ button ui "run/start" "Dry run" Button.Primary width true StartRun, th.ControlHeight; note, noteH ]
                      @ report)
 
+    /// A process in words: its states (where it starts, where it ends, what is frozen), its steps (who may take them, what the button says) and what is wrong with it.
+    let private processTab (ui: Ui<Msg>) (m: Model) (width: float32) : Scene * float32 =
+        let th = ui.Theme
+        match m.Outline with
+        | None ->
+            let p, h = paragraph ui 12.0f th.TextMuted width "No process is shown. A host that has one hands it over."
+            p, h
+        | Some o ->
+            let line (color: Color) (t: string) = paragraph ui 12.0f color width t
+            let states = o.States |> List.map (fun (name, start, final, frozen) -> line th.Text (name + (if start then "  (start)" else "") + (if final then "  (end)" else "") + (if frozen then "  (frozen)" else "")))
+            let steps =
+                o.Edges |> List.map (fun (f, t, ev, who, says) ->
+                    line th.Text (f + " → " + t + ":  " + ev + (if who = "" then "" else "  (" + who + ")") + (if says = "" then "" else "  [" + says + "]")))
+            let problems = if o.Problems.IsEmpty then [ line th.Success "Nothing is wrong with it." ] else o.Problems |> List.map (line th.Danger)
+            stack 10.0f ([ Label.view ui Label.Heading o.Name, 22.0f; Label.view ui Label.Caption "States", 16.0f ] @ states
+                         @ [ Label.view ui Label.Caption "Steps", 16.0f ] @ steps
+                         @ [ Label.view ui Label.Caption "What is wrong", 16.0f ] @ problems)
+
     let private inspector (ui: Ui<Msg>) (m: Model) (r: Rect) : Scene =
         let th = ui.Theme
         let problems = Model.problems m
@@ -464,13 +482,14 @@ module View =
         let tabs =
             [ { Id = "settings"; Title = "Settings"; Closable = false }
               { Id = "problems"; Title = (if count = 0 then "Problems" else "Problems " + string count); Closable = false }
-              { Id = "run"; Title = "Run"; Closable = false } ] : Tabs.Tab list
-        let selected = match m.Tab with Settings -> "settings" | Problems -> "problems" | Run -> "run"
-        let choose (id: string) = ui.Send(ShowTab(match id with "problems" -> Problems | "run" -> Run | _ -> Settings))
+              { Id = "run"; Title = "Run"; Closable = false } ]
+            @ (if m.Outline.IsSome then [ { Id = "process"; Title = "Process"; Closable = false } ] else []) : Tabs.Tab list
+        let selected = match m.Tab with Settings -> "settings" | Problems -> "problems" | Run -> "run" | ProcessTab -> "process"
+        let choose (id: string) = ui.Send(ShowTab(match id with "problems" -> Problems | "run" -> Run | "process" -> ProcessTab | _ -> Settings))
         let strip = Tabs.view ui "inspector/tabs" { Tabs.make tabs selected choose with Width = r.W }
         let top = Tabs.height ui + pad
         let width = r.W - 2.0f * pad - 8.0f
-        let content, _ = match m.Tab with Settings -> settingsTab ui m width | Problems -> problemsTab ui m width | Run -> runTab ui m width
+        let content, _ = match m.Tab with Settings -> settingsTab ui m width | Problems -> problemsTab ui m width | Run -> runTab ui m width | ProcessTab -> processTab ui m width
         Group [ rectangle { bounds 0.0f 0.0f r.W r.H; fill th.Surface }
                 rectangle { bounds 0.0f 0.0f 1.0f r.H; fill th.Border }
                 strip

@@ -10,7 +10,7 @@ const { browser, page, errors } = await launch();
 const shot = process.env.WORKFLOW_SHOTS ?? '';
 
 // what `probeX`/`probeY` count
-const STEP = 0, ENTRY = 1, TOOL = 2, RUN_BUTTON = 3, TAB = 4, RUN_PANEL = 5, DELETE = 6;
+const STEP = 0, ENTRY = 1, TOOL = 2, RUN_BUTTON = 3, TAB = 4, RUN_PANEL = 5, DELETE = 6, TEST = 7;
 // the tools of the toolbar of a wide window, in order
 const UNDO = 0, REDO = 1, REMOVE = 2, ARRANGE = 3, FIT = 4, ZOOM_OUT = 5, ZOOM_IN = 6, HAND = 7, NEW = 8, SAVE = 9;
 // the buttons of the Run tab: the three scenarios, then the run
@@ -191,6 +191,12 @@ try {
   await click(TOOL, 1);
   check('the inspector tool opens the inspector over the canvas, with Delete in it', (await ex('sheetNumber')) === 2 && (await where(DELETE, 0)) !== null);
   await snap('phone-inspector');
+  // a target for a thumb is 44 px high (AGENTS 15): measured on the page, for the buttons of the inspector and of its tabs, not looked at
+  const high = async (kind, n) => ex('probeH', kind, n);
+  check('on a phone the buttons of the inspector are drawn 44 px high or more', (await high(DELETE, 0)) >= 43.5 && (await high(TEST, 0)) >= 43.5, `delete ${await high(DELETE, 0)}, test ${await high(TEST, 0)}`);
+  check('and so are its tabs', (await high(TAB, 0)) >= 43.5 && (await high(TAB, 2)) >= 43.5, `${await high(TAB, 0)}`);
+  await click(TAB, 2);
+  check('and the buttons of the Run tab', (await high(RUN_PANEL, 0)) >= 43.5 && (await high(RUN_PANEL, 3)) >= 43.5, `${await high(RUN_PANEL, 0)} ${await high(RUN_PANEL, 3)}`);
 
   check('no error reached the page', errors.length === 0, errors.join(' | '));
   check('an update of the model is quick', (await ex('updateMs')) < 50, String(await ex('updateMs')));

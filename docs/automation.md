@@ -32,6 +32,8 @@ journal (`FSharp.Wasm.Persist.Journal`; the process side raises, a flow reacts).
   twice is one run (the minute is the epoch of the effect).
 - **A person who is no developer can use it** (AGENTS 15): words for faults, a step is a block with a name and one purpose, nothing to install.
 
+The editor has a tab for a process (`Msg.ShowProcess` with the outline of `Audit.outline`, plain values: states with start/end/frozen, steps with who may take them and what the button says, what is wrong in words), as a list; it is not drawn as a diagram yet.
+
 ## Where the process side and the flows meet
 
 A process step is recorded as a fact on the journal; a flow's Event trigger sees it as the occurrence ("<process>.<event>", {case, from, to, by, at, key}), and the fact's key is the idempotence key of the run it starts.
