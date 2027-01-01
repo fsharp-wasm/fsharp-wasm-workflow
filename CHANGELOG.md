@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to this project are documented here.
+All notable changes to this project are documented here.  Cut into a section per version at each release (AGENTS.md section 7).
 
 ## [Unreleased]
 
@@ -12,6 +12,11 @@ All notable changes to this project are documented here.
   - `History` (a run kept in a journal), `Engine.executeWith` (pinned steps), `History.rerunFrom`; a run can wait (`Await`, `Engine.resume`, `HttpAnswer.Pending`).
   - `Workflow.Server` (the service as a value), `Workflow.Server.Host` (its state in the host's key-value store, `Api.route`, `Api.serve`), `Workflow.Server.Module` (`WorkflowServer.wasm` for a host of fsharp-wasm-edge, `bash build/server.sh`).
   - The editor: the run view shows what each step put out, the dry run runs the server's steps on made-up services, "Test this step", a run of the server on the canvas (`Msg.ShowRun`), a tab for a process (`Msg.ShowProcess`); on a phone the controls are drawn 48 px (`Theme.roomy`).
+- `FSharp.Wasm.Workflow.Process` (`src/Workflow.Process`, docs/process.md): a process of states, events and transitions as data; `Process.step` with refusals in words; the buttons a person may press next (`buttons`, `next`); `Frozen` states; `Reasons` for refusal texts.
+- `Case` on one `Persist.Journal<Fact>`: replay, undo as a fact of its own, who and when, a note, idempotence per key, timers (`due`, `tick`).
+- `Reaction` (triggers and polling over the journal; `occurrence` gives a fact as an event name and JSON payload for the flow engine) and `Audit` (unreachable state, unhandled event, dead end, trap, ambiguity, lost timer; `edges`, `problems`, `outline` for the editor).
+- `build/pack.sh`, `Directory.Build.props` and `release.yml` (a run without a version is a dry run).
+- Characterisation of three state machines: the forecast's budget cycle, the shop's order status, and a finding on the boards of Teach (not a state machine).
 ### Changed
 - 2027-01-01: the flow file format moved from the editor to the library (`FlowFile`); `Persist` of the editor is an alias. The step `http` takes an optional `trigger` input.
 ### Known gaps
