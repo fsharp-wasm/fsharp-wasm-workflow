@@ -20,14 +20,11 @@ module Codec =
                "waited", JNum(float r.WaitedMs); "over", JBool r.Over; "outcome", JStr(History.outcome r)
                "out", JArr(r.Out |> List.map (fun (s, p, v) -> JObj [ "step", JNum(float s); "port", JStr p; "payload", JStr v ])) ]
 
-    /// A whole number of up to 19 digits (every int64 as `string` writes it; the arithmetic wraps, so the smallest one comes back as itself) (FSharp.Wasm.Data has parseInt and parseUInt32, no 64-bit one); epochs and fences are written as text, because a JSON number is a double.
+    /// Epochs and fences are written as text, because a JSON number is a double.
     let private parseInt64 (s: string) : int64 option =
-        let neg = s.StartsWith "-"
-        let digits = if neg then s.Substring 1 else s
-        if digits.Length > 0 && digits.Length <= 19 && digits |> Seq.forall (fun c -> c >= '0' && c <= '9') then
-            let n = digits |> Seq.fold (fun acc c -> acc * 10L + int64 (int c - int '0')) 0L
-            Some(if neg then -n else n)
-        else None
+        match System.Int64.TryParse s with
+        | true, n -> Some n
+        | _ -> None
 
     let private int64Or (name: string) (j: Json) : int64 =
         match Json.field name j with

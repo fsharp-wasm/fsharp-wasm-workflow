@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The module that becomes WorkflowServer.wasm: the workflow service on a host of fsharp-wasm-edge (bash build/server.sh).  The exports are the ABI of that host: `handle` for every request, `reset` to reload the state. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>WorkflowServer</AssemblyName>
+    <RootNamespace>WorkflowServer</RootNamespace>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="WorkflowServer.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Workflow.Server.Host/Workflow.Server.Host.fsproj" />
+  </ItemGroup>
+</Project>
