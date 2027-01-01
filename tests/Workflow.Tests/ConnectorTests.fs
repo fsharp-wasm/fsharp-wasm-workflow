@@ -98,9 +98,22 @@ let connectors =
             let third = Engine.resume Retry.standard (Connectors.behave host) lease 1 1L g None "{}" again [ 2, Connectors.outcomeOf (Answered(503, "")) ]
             let last = Engine.resume Retry.standard (Connectors.behave host) lease 1 1L g None "{}" third [ 2, Connectors.outcomeOf (Answered(503, "")) ]
             Expect.isTrue (last.Events |> List.exists (fun e -> match e with Kept(2, "dead", why) -> why.Contains "3 tries" | _ -> false)) "and after the third try it is given up, as when nothing waits"
+        testCase "a mail, a message and a query are services of the host by name, and what a host answers later makes the run wait" <| fun () ->
+            let asked = ResizeArray<string * string>()
+            let host = { Host.none with Call = (fun service request -> asked.Add((service, request)); if service = "db" then Answered(200, "{\"rows\":[1]}") else Answered(200, "{\"sent\":true}")) }
+            let flow = [ n 1 "manual" []; n 2 "query" [ "sql", "select 1" ]; n 3 "notify" [ "channel", "email"; "to", "ops@example.org" ]; w 10 1 "out" 2 "trigger"; w 11 2 "out" 3 "in" ]
+            let r = run host flow "{\"go\":true}"
+            Expect.equal (asked |> Seq.map fst |> List.ofSeq) [ "db"; "email" ] "the query asked the database, and the mail was sent"
+            Expect.equal (out 2 r) (Some "{\"rows\":[1]}") "the query put out what the database answered"
+            Expect.isTrue ((snd asked.[1]).Contains "ops@example.org" && (snd asked.[1]).Contains "rows") "and the mail carries its address and the item"
+            let later = run { host with Call = fun _ _ -> Pending } flow "{}"
+            Expect.equal (later.Waiting |> List.map (fun (s, _, c) -> s, Connectors.serviceOf c)) [ 2, "db" ] "a host that answers later: the run waits at the query"
+            Expect.equal (Connectors.serviceCall (let (_, _, c) = later.Waiting.Head in c)) (Some("db", "{\"sql\":\"select 1\",\"trigger\":\"{}\"}")) "with what the host is to ask"
+            let unserved = run Host.none flow "{}"
+            Expect.isTrue (unserved.Events |> List.exists (fun e -> match e with Stopped(2, why) -> why.Contains "no adapter for db" && why.Contains "3 tries" | _ -> false)) "a host with no adapter: tried three times, and said so"
         testCase "a kind that the host does not serve is refused with a reason" <| fun () ->
-            let r = run Host.none [ n 1 "manual" []; n 2 "notify" []; w 10 1 "out" 2 "in" ] "{}"
-            Expect.isTrue (r.Events |> List.exists (fun e -> match e with Stopped(2, why) -> why.Contains "no connector for notify" | _ -> false)) "said"
+            let r = run Host.none [ n 1 "manual" []; n 2 "erp" []; w 10 1 "out" 2 "in" ] "{}"
+            Expect.isTrue (r.Events |> List.exists (fun e -> match e with Kept(2, _, why) -> why.Contains "no connector for erp" | _ -> false)) "said"
     ]
 
 let server =

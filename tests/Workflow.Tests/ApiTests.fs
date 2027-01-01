@@ -52,13 +52,13 @@ let waiting =
         testCase "a webhook is answered when the request its flow sent has been answered, and the state is in the store in between" <| fun () ->
             let store = memory ()
             Api.route host 1 1000L store { Method = "PUT"; Path = "/api/flows/1"; Query = []; Headers = []; Body = file } |> ignore
-            let sent = ResizeArray<HttpCall * (HttpAnswer -> unit)>()
+            let sent = ResizeArray<Api.Outgoing * (HttpAnswer -> unit)>()
             let replies = ResizeArray<Response>()
             let send : Api.Sender = fun call k -> sent.Add((call, k))
             Api.serve host 1 (fun () -> 2000L) store send { Method = "POST"; Path = "/hooks/crm"; Query = []; Headers = [ "x-request-id", "3" ]; Body = "{}" } replies.Add
             Expect.equal sent.Count 1 "one request was sent"
             Expect.equal replies.Count 0 "and the webhook is not answered yet"
-            Expect.equal (fst sent.[0]).Secret "s3cret" "with its credential opened for the sending"
+            Expect.equal (match fst sent.[0] with Api.Web c -> c.Secret | Api.Named _ -> "") "s3cret" "with its credential opened for the sending"
             Expect.isFalse ((store.Get "run/0").Value.Contains "s3cret") "which is not in the store"
             (snd sent.[0]) (Answered(503, ""))
             Expect.equal sent.Count 2 "a passing fault is asked again"

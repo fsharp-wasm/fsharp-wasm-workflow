@@ -282,7 +282,7 @@ let dryRun =
             withRun Calm Model.example <| fun r ->
                 let ranAt = r.Lines |> List.findIndex (fun l -> l.Contains "Query ran")
                 Expect.isTrue (r.Lines.[ranAt + 1].StartsWith "→ ") "the data is under the line, with an arrow"
-                Expect.isTrue (r.Lines.[ranAt + 1].Contains "\"query\":true") "and it is what the step put out: the item, marked"
+                Expect.isTrue (r.Lines.[ranAt + 1].Contains "\"rows\":[{") "and it is what the step put out: what the made-up database answered"
         testCase "the dry run runs the real steps: a formula works out its field, a branch reads its field, a request echoes" <| fun () ->
             let p (id: int) (kind: string) (ps: (string * string) list) : Item = N { Id = id; Kind = kind; Title = ""; X = 0.0f; Y = 0.0f; Params = ps }
             let w (id: int) (a: int) (ap: string) (b: int) (bp: string) : Item = E { Id = id; From = a; FromPort = ap; To = b; ToPort = bp }

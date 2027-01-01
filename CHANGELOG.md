@@ -7,7 +7,7 @@ All notable changes to this project are documented here.  Cut into a section per
 ### Added
 - 2027-01-01: n8n-class automation on the flow engine (umbrella: fsharp-wasm-workflow#13; what n8n has that we have not and what we do better: docs/automation.md).
   - Triggers that run: `Cron`, `Trigger.startedBy` / `due` / `drain` / `react`, the kind `event` (the journal), `Engine.executeFrom` (one trigger starts a run).
-  - `Workflow.Connectors`: fields (get, set, merge by a path), a formula step on `FSharp.Wasm.Formula` with text and date helpers, `if`, `switch`, `list` (map, filter, count), `wait` (a timer the service keeps; `Service.tick` sends the item on), HTTP through `Host`, credentials by name (`Host.Secret`).
+  - `Workflow.Connectors`: fields (get, set, merge by a path), a formula step on `FSharp.Wasm.Formula` with text and date helpers, `if`, `switch`, `list` (map, filter, count), `wait` (a timer the service keeps; `Service.tick` sends the item on), the ports for a mail, a message and a query (`Host.Call`, services by name), HTTP through `Host`, credentials by name (`Host.Secret`).
   - An error branch: `expression`, `json` and `list` have a way for what failed (`dead`), like the request step.
   - `History` (a run kept in a journal), `Engine.executeWith` (pinned steps), `History.rerunFrom`; a run can wait (`Await`, `Engine.resume`, `HttpAnswer.Pending`).
   - `Workflow.Server` (the service as a value), `Workflow.Server.Host` (its state in the host's key-value store, `Api.route`, `Api.serve`), `Workflow.Server.Module` (`WorkflowServer.wasm` for a host of fsharp-wasm-edge, `bash build/server.sh`).
@@ -21,4 +21,4 @@ All notable changes to this project are documented here.  Cut into a section per
 ### Changed
 - 2027-01-01: the flow file format moved from the editor to the library (`FlowFile`); `Persist` of the editor is an alias. The step `http` takes an optional `trigger` input.
 ### Known gaps
-- Every route but the health check of the service asks for a token (roles, `Guard`); a credential is the key `secret/<name>` of the host's store until fsharp-wasm-core#57. `loop` over the steps, sub-flows and the ports for email, chat and database are not built.
+- Every route but the health check of the service asks for a token (roles, `Guard`); a credential is the key `secret/<name>` of the host's store until fsharp-wasm-core#57. `loop` over the steps and sub-flows are not built, and no host has adapters for mail, message and query yet.

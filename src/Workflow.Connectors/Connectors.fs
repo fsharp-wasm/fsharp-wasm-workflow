@@ -21,11 +21,13 @@ type Host =
     { Http: HttpCall -> HttpAnswer
       /// The secret of a credential by its name (the host opens it from its sealed store: the vault of `FSharp.Wasm.Accounts` in a browser, the edge's secrets on a server), or `None` where it is not there.
       Secret: string -> string option
+      /// A service of the host that is not a web request: a mail (`email`), a message (`chat`), a query (`db`).  The request is text, like the answer: the host's adapter reads it.  `Pending`: the host does it in a turn of its own.
+      Call: string -> string -> HttpAnswer
       Other: Node -> string -> Outcome option }
 
 module Host =
     /// A host that reaches nothing: every request is unreachable, and no other kind is served.  The dry run and the tests start from it.
-    let none : Host = { Http = (fun _ -> Unreachable "no network"); Secret = (fun _ -> None); Other = (fun _ _ -> None) }
+    let none : Host = { Http = (fun _ -> Unreachable "no network"); Secret = (fun _ -> None); Call = (fun service _ -> Unreachable("no adapter for " + service + " on this host")); Other = (fun _ _ -> None) }
 
 module Connectors =
 
@@ -150,6 +152,18 @@ module Connectors =
             | Some secret -> call secret
             | None -> Refused("the credential " + name + " is not on this host")
 
+    /// The service and the request of a waiting step that asks one of the host's services (not a web request, not a timer).
+    let serviceCall (call: string) : (string * string) option =
+        match Json.tryParse call with
+        | Some j when (let s = Json.stringOr "service" "http" j in s <> "http" && s <> "timer") -> Some(Json.stringOr "service" "" j, Json.stringOr "request" "" j)
+        | _ -> None
+
+    /// A step that asks a service of the host: the answer is what the step puts out, a status that may pass is tried again, a refusal is kept, and when the host answers later the run waits (`Await`).
+    let private service (host: Host) (name: string) (request: string) : Outcome =
+        match host.Call name request with
+        | Pending -> Await(Json.stringify (JObj [ "service", JStr name; "request", JStr request ]))
+        | answer -> outcomeOf answer
+
     /// The behaviour of the steps that this library knows (fields, formula, branch, HTTP), and the host's for the rest.
     let behave (host: Host) : Engine.Behaviour =
         fun n _ inputs ->
@@ -160,6 +174,12 @@ module Connectors =
             match n.Kind with
             | "expression" -> onItem expression
             | "wait" -> Await(Json.stringify (JObj [ "service", JStr "timer"; "seconds", JNum(float (match Numbers.parseInt (Graph.setting n "seconds") with Some k -> k | None -> 0)); "item", JStr(match inputs with (_, v) :: _ -> v | [] -> "") ]))
+            // the ports for a mail, a message and a query: the step asks a service by name, the host fills it
+            | "notify" ->
+                let item = match inputs with (_, v) :: _ -> v | [] -> ""
+                service host (Graph.setting n "channel") (Json.stringify (JObj [ "to", JStr(Graph.setting n "to"); "message", JStr item ]))
+            | "query" ->
+                service host "db" (Json.stringify (JObj [ "sql", JStr(Graph.setting n "sql"); "trigger", JStr(match inputs with (_, v) :: _ -> v | [] -> "") ]))
             | "json" -> onItem fields
             | "list" -> onItem list
             | "switch" -> onItem switch

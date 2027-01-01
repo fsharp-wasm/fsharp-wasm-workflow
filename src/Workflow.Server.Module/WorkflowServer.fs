@@ -24,10 +24,14 @@ let private now () : int64 = int64 (HostImports.nowMs ())
 
 /// A request of the service's own: the host sends it once the turn has returned, and `resume` delivers the answer.
 let private send : Api.Sender =
-    fun call deliver ->
-        let headers = if call.Secret = "" then [] else [ "authorization", "Bearer " + call.Secret ]
-        FSharp.Wasm.Server.Host.send call.Method call.Url headers call.Body (fun answer ->
-            deliver (match answer with Ok(status, body) -> Answered(status, body) | Error why -> Unreachable why))
+    fun outgoing deliver ->
+        match outgoing with
+        | Api.Web call ->
+            let headers = if call.Secret = "" then [] else [ "authorization", "Bearer " + call.Secret ]
+            FSharp.Wasm.Server.Host.send call.Method call.Url headers call.Body (fun answer ->
+                deliver (match answer with Ok(status, body) -> Answered(status, body) | Error why -> Unreachable why))
+        // the adapters for a mail, a message and a query are the host's: this host has none yet, and says so (the step is tried again and then kept in the dead letters)
+        | Api.Named(service, _) -> deliver (Unreachable("no adapter for " + service + " on this host"))
 
 /// The gate of the service: tokens of its own, signed with the key `secret/jwt-key` of the host's store (32 characters or more; like the credentials, in plain text there until there is a sealing API, fsharp-wasm-core#57),
 /// issued by "workflow".  Without a key the service lets no guarded route through.

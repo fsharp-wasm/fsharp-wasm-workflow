@@ -61,6 +61,8 @@ module Dry =
     let private world : Host =
         { Http = (fun c -> Answered(200, (match Json.tryParse c.Body with Some _ -> c.Body | None -> "{\"ok\":true}")))
           Secret = (fun _ -> Some "dry-run")
+          // a mail and a message are "sent" to no one; a query answers with one row like the sample item
+          Call = (fun service _ -> if service = "db" then Answered(200, "{\"rows\":[{\"id\":1001,\"status\":\"paid\",\"price\":2.5,\"quantity\":4}]}") else Answered(200, "{\"sent\":true}"))
           Other = (fun n payload -> Some(simulate n payload)) }
 
     /// The steps run as they do on a server (fields, formulas, branches, requests: `Connectors.behave`), on services that the scenario makes calm, flaky or refusing.

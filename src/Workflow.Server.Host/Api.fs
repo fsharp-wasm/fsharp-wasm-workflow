@@ -58,7 +58,13 @@ module Api =
         | _ -> Http.notFound
 
     /// How the host sends a request of the service's own and hands the answer back in a later turn (`Host.send` in a module of the edge; a script in the tests).
-    type Sender = HttpCall -> (HttpAnswer -> unit) -> unit
+    type Outgoing =
+        /// a web request, its credential opened
+        | Web of HttpCall
+        /// a service of the host by its name (`email`, `chat`, `db`) and the request as text
+        | Named of service: string * request: string
+
+    type Sender = Outgoing -> (HttpAnswer -> unit) -> unit
 
     // the steps of the runs of this request that wait, with the run they belong to: (flow, epoch, step, try, what they asked)
     let private waitsOf (keys: (int * int64) list) (s: State) : (int * int64 * int * int * string) list =
@@ -79,16 +85,17 @@ module Api =
             reply (Http.json 200 (JObj [ "runs", JArr(runs |> List.map (fun r -> JObj [ "flow", JNum(float r.Flow); "trigger", JNum(float r.Trigger); "outcome", JStr(History.outcome r) ])) ]))
         else
             for (f, e, step, _, call) in fresh do
-                match Connectors.request host call with
-                | Some c ->
-                    send c (fun answer ->
-                        let before = Codec.load store (nowMs ())
-                        match Service.resume host worker (nowMs ()) f e [ step, Connectors.outcomeOf answer ] before with
-                        | Ok(after, _) ->
-                            Codec.save store (Some before) after
-                            proceed host worker nowMs store send reply keys asked' after
-                        | Error _ -> ())
-                | None -> ()
+                let answered (answer: HttpAnswer) : unit =
+                    let before = Codec.load store (nowMs ())
+                    match Service.resume host worker (nowMs ()) f e [ step, Connectors.outcomeOf answer ] before with
+                    | Ok(after, _) ->
+                        Codec.save store (Some before) after
+                        proceed host worker nowMs store send reply keys asked' after
+                    | Error _ -> ()
+                match Connectors.request host call, Connectors.serviceCall call with
+                | Some c, _ -> send (Web c) answered
+                | None, Some(name, request) -> send (Named(name, request)) answered
+                | None, None -> ()
 
     /// `route` for a host that cannot wait: a webhook or a tick starts the runs, a step that has to ask the world is sent by `send` and the run goes on when the answer comes, and the request is answered when
     /// nothing waits any more.  `host.Http` must answer `Pending`.
