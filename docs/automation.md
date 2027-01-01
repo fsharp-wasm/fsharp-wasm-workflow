@@ -31,3 +31,8 @@ journal (`FSharp.Wasm.Persist.Journal`; the process side raises, a flow reacts).
 - **Time is a value.** The engine never reads a clock: the host says what happened (`Happening`: a minute passed, a request came, an event was recorded), so a schedule is testable to the minute and a tick delivered
   twice is one run (the minute is the epoch of the effect).
 - **A person who is no developer can use it** (AGENTS 15): words for faults, a step is a block with a name and one purpose, nothing to install.
+
+## Where the process side and the flows meet
+
+A process step is recorded as a fact on the journal; a flow's Event trigger sees it as the occurrence ("<process>.<event>", {case, from, to, by, at, key}), and the fact's key is the idempotence key of the run it starts.
+(In code: the host maps `Process.Reaction.occurrence` to `Occurrence`, and passes `Fact.Key` as the `epoch` of `Trigger.react`; `Workflow` does not depend on `Workflow.Process`.)
