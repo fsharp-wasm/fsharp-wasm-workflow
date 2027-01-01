@@ -19,6 +19,7 @@
     <Compile Include="Ledger.fs" />
     <Compile Include="Run.fs" />
     <Compile Include="Trigger.fs" />
+    <Compile Include="History.fs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Wasm.Data" />

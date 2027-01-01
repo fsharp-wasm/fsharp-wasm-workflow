@@ -394,4 +394,32 @@ let triggers =
             Expect.equal (Trigger.drain cursor j2 |> fst |> List.map (fun o -> o.Name)) [ "c" ] "then what is new"
     ]
 
-let suites : Test list = [ catalogue; check; plan; doc; ledger; engine; triggers ]
+let history =
+    let g = Graph.ofItems invoicing
+    testList "History" [
+        testCase "a run is kept in the journal of its flow, and found by its epoch" <| fun () ->
+            let r1 = Engine.execute Retry.standard ok (lease 1L) 1 1L Sink.empty g "a"
+            let r2 = Engine.execute Retry.standard ok (lease 1L) 2 1L Sink.empty g "b"
+            let log = History.empty |> History.add 1 1L 100L 1 "a" r1 |> History.add 2 1L 101L 1 "b" r2 |> History.add 1 2L 200L 1 "c" r1
+            Expect.equal (History.ofFlow 1 log |> List.map (fun r -> r.Epoch)) [ 2L; 1L ] "the runs of flow 1, latest first, without the run of flow 2"
+            Expect.equal (History.find 2 1L log |> Option.map (fun r -> r.Start)) (Some "b") "by epoch"
+            Expect.equal (History.outcome (History.find 1 1L log).Value) "ran" "how it went"
+            Expect.equal (History.outputOf 2 (History.find 1 1L log).Value) [ "out", "query(a)" ] "what a step put out"
+        testCase "a run started again at a step keeps what came before it, and its effect is not done twice" <| fun () ->
+            let mutable queries = 0
+            let counting : Engine.Behaviour = fun n k inputs -> (if n.Kind = "query" then queries <- queries + 1); ok n k inputs
+            let first = Engine.execute Retry.standard counting (lease 1L) 1 1L Sink.empty g "go"
+            let record = (History.empty |> History.add 1 1L 0L 1 "go" first |> History.find 1 1L).Value
+            Expect.equal queries 1 "the first run asked once"
+            let again = History.rerunFrom Retry.standard counting (lease 1L) 1L first.Sink g 3 record
+            Expect.equal queries 1 "the query was not asked again: it came before the step"
+            Expect.equal (again.Events |> List.choose (fun e -> match e with Pinned s -> Some s | _ -> None)) [ 1; 2 ] "steps 1 and 2 were pinned"
+            Expect.equal (ran again |> List.map fst) [ 1; 2; 3; 4 ] "and what came from step 3 on ran"
+            Expect.isTrue (again.Events |> List.contains (Repeated 4)) "the ERP had the item already: the first answer came back"
+            Expect.equal again.Sink.Applied.Length 1 "one write in all"
+        testCase "a pin stands in for a step, to test what comes after it" <| fun () ->
+            let r = Engine.executeWith Retry.standard ok (lease 1L) 1 1L Sink.empty g [ 2, "out", "[{\"id\":1}]" ] None "go"
+            Expect.equal (History.outputOf 3 { Flow = 1; Epoch = 1L; At = 0L; Trigger = 1; Start = ""; Events = r.Events; Out = r.Out; WaitedMs = 0; Over = false }) [ "out", "invoice([{\"id\":1}])" ] "step 3 was fed the pin"
+    ]
+
+let suites : Test list = [ catalogue; check; plan; doc; ledger; engine; triggers; history ]

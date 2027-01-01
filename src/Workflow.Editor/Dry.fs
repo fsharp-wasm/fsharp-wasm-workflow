@@ -61,7 +61,7 @@ module Dry =
     let private statusOf (events: Event list) (id: int) : Status option =
         let mine = events |> List.filter (fun e ->
             match e with
-            | Ran(s, _) | Tried(s, _, _, _) | Kept(s, _, _) | Stopped(s, _) | Repeated s | Fenced(s, _) | Idle(s, _) -> s = id)
+            | Ran(s, _) | Tried(s, _, _, _) | Kept(s, _, _) | Stopped(s, _) | Repeated s | Fenced(s, _) | Idle(s, _) | Pinned s -> s = id)
         let reason = mine |> List.tryPick (fun e -> match e with Kept(_, _, why) -> Some(Held why) | Stopped(_, why) -> Some(Halted why) | Fenced _ -> Some Superseded | _ -> None)
         match reason with
         | Some r -> Some r
@@ -81,6 +81,7 @@ module Dry =
         | Repeated s -> who s + " had done this already: not done again"
         | Fenced(s, _) -> who s + " was fenced: its lease is older than one the sink has seen"
         | Idle(s, why) -> who s + " waited: " + why
+        | Pinned s -> who s + " did not run: its kept answer was used"
 
     /// The run of a flow that can run (no fault in the check), or why not.
     let run (scenario: Scenario) (items: Item list) : Result<Report, string> =
