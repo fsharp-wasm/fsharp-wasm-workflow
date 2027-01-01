@@ -442,7 +442,7 @@ module View =
         let g = Model.graph m
         let scenario (s: Scenario) =
             Button.view ui ("run/" + Dry.name s) { Button.make (Dry.name s) (fun () -> ui.Send(Choose s)) with Variant = (if m.Scenario = s then Button.Primary else Button.Secondary); Width = ValueSome width }
-        let note, noteH = paragraph ui 11.0f th.TextMuted width "A dry run: the steps are not connected to anything. What a service answers is what the scenario above says, so this shows the retries, the dead letters and the joins, not a real service."
+        let note, noteH = paragraph ui 11.0f th.TextMuted width "A dry run: the steps work on a sample item as they do on a server (fields, formulas, branches), but nothing is connected to anything. What a service answers is what the scenario above says, so this shows the retries, the dead letters and the joins, not a real service."
         let report =
             match m.Report with
             | None -> []

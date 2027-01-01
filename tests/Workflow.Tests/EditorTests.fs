@@ -281,7 +281,7 @@ let dryRun =
         testCase "the run view shows what each step put out, under the line that says it ran" <| fun () ->
             withRun Calm Model.example <| fun r ->
                 let ranAt = r.Lines |> List.findIndex (fun l -> l.Contains "Query ran")
-                Expect.isTrue (r.Lines.[ranAt + 1].StartsWith "    ") "the data is under the line, indented"
+                Expect.isTrue (r.Lines.[ranAt + 1].StartsWith "→ ") "the data is under the line, with an arrow"
                 Expect.isTrue (r.Lines.[ranAt + 1].Contains "\"query\":true") "and it is what the step put out: the item, marked"
         testCase "the dry run runs the real steps: a formula works out its field, a branch reads its field, a request echoes" <| fun () ->
             let p (id: int) (kind: string) (ps: (string * string) list) : Item = N { Id = id; Kind = kind; Title = ""; X = 0.0f; Y = 0.0f; Params = ps }
@@ -292,7 +292,7 @@ let dryRun =
             withRun Calm flow <| fun r ->
                 Expect.isTrue (r.Lines |> List.exists (fun l -> l.Contains "\"total\":10")) "price times quantity, worked out by the formula step"
                 Expect.isTrue (r.Taken |> List.contains (3, "then")) "the branch read the field it was given and went the way for 10"
-                Expect.isTrue (r.Lines |> List.exists (fun l -> l.StartsWith "    " && l.Contains "\"total\":10") && r.Taken |> List.contains (4, "out")) "and the request went out and came back"
+                Expect.isTrue (r.Lines |> List.exists (fun l -> l.StartsWith "→ " && l.Contains "\"total\":10") && r.Taken |> List.contains (4, "out")) "and the request went out and came back"
         testCase "a step is tested on what the last run gave it: change a setting, test, and only that step and what follows run again" <| fun () ->
             let p (id: int) (kind: string) (ps: (string * string) list) : Item = N { Id = id; Kind = kind; Title = ""; X = float32 id * 300.0f; Y = 0.0f; Params = ps }
             let w (id: int) (a: int) (ap: string) (b: int) (bp: string) : Item = E { Id = id; From = a; FromPort = ap; To = b; ToPort = bp }

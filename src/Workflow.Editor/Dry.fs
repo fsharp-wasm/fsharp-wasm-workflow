@@ -98,10 +98,13 @@ module Dry =
         | Pinned s -> who s + " did not run: its kept answer was used"
         | Awaiting(s, _) -> who s + " asked and is waiting for the answer"
 
+    /// A payload as a line of the run view: a space after each comma, so that a long item wraps in the narrow panel (JSON has no spaces to break at), and an arrow, because the view has no indentation.
+    let private line (payload: string) : string = "→ " + payload.Replace(",", ", ")
+
     /// What a step put out, under the line that says it ran: the execution view shows the data, not only that something happened.
     let private shown (r: Run) (e: Event) : string list =
         match e with
-        | Ran(step, port) when port <> "" -> r.Out |> List.tryFind (fun (s, p, _) -> s = step && p = port) |> Option.map (fun (_, _, payload) -> "    " + payload) |> Option.toList
+        | Ran(step, port) when port <> "" -> r.Out |> List.tryFind (fun (s, p, _) -> s = step && p = port) |> Option.map (fun (_, _, payload) -> line payload) |> Option.toList
         | _ -> []
 
     let private refusal : string = "Fix the faults in the Problems tab first: a flow with a fault does not run."
@@ -146,6 +149,6 @@ module Dry =
                     | Some(_, k) -> Some(n.Id, Waiting("waiting for an answer, try " + string k))
                     | None -> if out |> List.exists (fun (id, _, _) -> id = n.Id) then Some(n.Id, Succeeded) else None)
             let head = "Run " + Json.stringOr "epoch" "" j + ": " + outcome
-            let lines = head :: (out |> List.collect (fun (id, port, payload) -> (name id + " put out" + (if port = "" then "" else " by " + port)) :: (if payload = "" then [] else [ "    " + payload ])))
+            let lines = head :: (out |> List.collect (fun (id, port, payload) -> (name id + " put out" + (if port = "" then "" else " by " + port)) :: (if payload = "" then [] else [ line payload ])))
             Some { Scenario = scenario; Status = status; Taken = out |> List.map (fun (a, p, _) -> a, p); Lines = lines; Out = out; WaitedMs = Json.intOr "waitedMs" 0 j }
         | _ -> None
