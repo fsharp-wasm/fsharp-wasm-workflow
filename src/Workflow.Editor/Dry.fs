@@ -1,6 +1,8 @@
 namespace Workflow.Editor
 
+open FSharp.Wasm.Data
 open Workflow
+open Workflow.Connectors
 
 /// How the simulated services behave in a dry run.
 type Scenario =
@@ -43,20 +45,30 @@ module Dry =
 
     let scenarios : Scenario list = [ Calm; Flaky; Refusing ]
 
-    /// What the trigger puts out.
-    let start : string = "order-1001"
+    /// What the trigger puts out: an item like the ones a flow works on, so that fields, formulas and branches have something to read.
+    let start : string = "{\"id\":1001,\"status\":\"paid\",\"price\":2.5,\"quantity\":4}"
 
+    /// A step that has no connector here (a query, the ERP, a mail) is made up: the item goes on, with a mark of what it passed, so that the steps after it have their fields.  What a service would answer
+    /// is not known here.
+    let private simulate (n: Node) (payload: string) : Outcome =
+        let item = match Json.tryParse payload with Some(JObj _ as j) -> j | _ -> JObj []
+        let out = Json.stringify (Fields.merge (JObj [ n.Kind, JBool true ]) item)
+        if n.Kind = "approval" then Route("approved", out) else Output out
+
+    /// The services of a dry run: a request is answered with what it was sent (or `{"ok":true}`), a credential is a placeholder that is sent nowhere, and the rest is made up.
+    let private world : Host =
+        { Http = (fun c -> Answered(200, (match Json.tryParse c.Body with Some _ -> c.Body | None -> "{\"ok\":true}")))
+          Secret = (fun _ -> Some "dry-run")
+          Other = (fun n payload -> Some(simulate n payload)) }
+
+    /// The steps run as they do on a server (fields, formulas, branches, requests: `Connectors.behave`), on services that the scenario makes calm, flaky or refusing.
     let behave (scenario: Scenario) : Engine.Behaviour =
+        let real = Connectors.behave world
         fun n attempt inputs ->
-            let spec = Graph.spec n
-            let seen = inputs |> List.map snd |> String.concat "+"
-            let out = n.Kind + "(" + seen + ")"
-            match scenario, spec with
+            match scenario, Graph.spec n with
             | Flaky, Some s when s.Category = Connector && attempt = 1 -> Again "no answer in time"
             | Refusing, Some s when s.Outputs |> List.exists (fun p -> p.Route <> Onward) -> Refused "refused (simulated)"
-            | _, Some _ when n.Kind = "if" -> Route("then", out)
-            | _, Some s when s.Outputs |> List.exists (fun p -> p.Route = Failed) && n.Kind = "approval" -> Route("approved", out)
-            | _ -> Output out
+            | _ -> real n attempt inputs
 
     let private statusOf (events: Event list) (id: int) : Status option =
         let mine = events |> List.filter (fun e ->
