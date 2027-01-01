@@ -1,0 +1,57 @@
+namespace Workflow.Server
+
+open Workflow
+open Workflow.Connectors
+
+/// A flow that was checked and published: a flow with a fault never gets here.
+type Published = { Id: int; Name: string; Graph: Graph }
+
+/// Everything a running service is: its flows, the history of their runs, what their effects have landed (the sink, so an effect is done once per key across requests), the lease of this worker and the
+/// minute up to which the clock has been looked at.  A value: the host keeps it where it keeps things (memory, local storage, a durable object) and hands it back.
+type State =
+    { Flows: Published list
+      History: History.Log
+      Sink: Sink
+      Leases: Leases
+      Ticked: int64 }
+
+/// A run that a call started.
+type Started = { Flow: int; Trigger: int; Run: Run }
+
+module Service =
+
+    let empty (nowMs: int64) : State = { Flows = []; History = History.empty; Sink = Sink.empty; Leases = Lease.none; Ticked = nowMs / 60000L }
+
+    /// Publishes a flow (or a new version of the flow with this id).  A flow with a fault is refused, with the first fault in words.
+    let publish (id: int) (name: string) (g: Graph) (s: State) : Result<State, string> =
+        let problems = Check.run g
+        if Check.publishable problems then Ok { s with Flows = (s.Flows |> List.filter (fun f -> f.Id <> id)) @ [ { Id = id; Name = name; Graph = g } ] }
+        else Error(problems |> List.filter (fun p -> p.Severity = Fault) |> List.map (fun p -> p.Text) |> List.tryHead |> Option.defaultValue "The flow has a fault.")
+
+    let private keepFor (worker: int) (nowMs: int64) (s: State) : Result<Lease * State, string> =
+        match Lease.take worker nowMs 60000L s.Leases with
+        | Ok(lease, leases) -> Ok(lease, { s with Leases = leases })
+        | Error holder -> Error("worker " + string holder + " holds the flows")
+
+    let private runOne (host: Host) (lease: Lease) (nowMs: int64) (epoch: int64) (f: Published) (trigger: int, start: string) (s: State) : State * Started =
+        let r = Engine.executeFrom Retry.standard (Connectors.behave host) lease f.Id epoch s.Sink f.Graph (Some trigger) start
+        { s with Sink = r.Sink; History = History.add f.Id epoch nowMs trigger start r s.History }, { Flow = f.Id; Trigger = trigger; Run = r }
+
+    /// Something happened (a request came, a person pressed Run, an event was recorded): every published flow whose trigger it is runs.  `epoch` says which thing it is (the fact's key, a request's id), so that
+    /// the same thing delivered twice does its effects once.
+    let handle (host: Host) (worker: int) (nowMs: int64) (epoch: int64) (h: Happening) (s: State) : Result<State * Started list, string> =
+        keepFor worker nowMs s
+        |> Result.map (fun (lease, s1) ->
+            s1.Flows |> List.fold (fun (st, started) f ->
+                Trigger.startedBy f.Graph h |> List.fold (fun (st2, acc) t -> let st3, one = runOne host lease nowMs epoch f t st2 in st3, acc @ [ one ]) (st, started)) (s1, []))
+
+    /// The clock moved: every schedule that came due since the last look runs once (as its latest minute, which is the epoch of its effects).
+    let tick (host: Host) (worker: int) (nowMs: int64) (s: State) : Result<State * Started list, string> =
+        let minute = nowMs / 60000L
+        keepFor worker nowMs s
+        |> Result.map (fun (lease, s1) ->
+            let st, started =
+                s1.Flows |> List.fold (fun (st, started) f ->
+                    Trigger.due f.Graph s1.Ticked minute
+                    |> List.fold (fun (st2, acc) (id, m) -> let st3, one = runOne host lease nowMs m f (id, "{\"at\":" + string m + "}") st2 in st3, acc @ [ one ]) (st, started)) (s1, [])
+            { st with Ticked = max s1.Ticked minute }, started)
