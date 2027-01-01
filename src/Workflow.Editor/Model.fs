@@ -97,6 +97,8 @@ type Msg =
     | StartRun
     /// run the step again on what the last run gave it, and what follows
     | TestStep of int
+    /// show a run of the server (one run of `GET /api/runs`, as text) on the canvas
+    | ShowRun of string
     | StopRun
     | SaveFile
     | CopyFlow
@@ -481,6 +483,10 @@ module Model =
             (match Dry.test m.Scenario m.Items m.Last id with
              | Ok r -> { m with Report = Some r; Last = Some r; Tab = Run; Sheet = (if Layout.isWide m.Window then m.Sheet else InspectorSheet) }
              | Error why -> { say why m with Tab = Problems; Sheet = (if Layout.isWide m.Window then m.Sheet else InspectorSheet) })
+        | ShowRun text ->
+            (match Dry.ofRun m.Scenario (Graph.ofItems m.Items) text with
+             | Some r -> { m with Report = Some r; Tab = Run; Sheet = (if Layout.isWide m.Window then m.Sheet else InspectorSheet) }
+             | None -> say "That is not a run of the server." m)
         | StopRun -> { m with Report = None }
         | SaveFile ->
             env.Download "workflow.json" (Persist.toJson m.Items)

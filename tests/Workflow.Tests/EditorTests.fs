@@ -306,6 +306,17 @@ let dryRun =
             let lines = m2.Report.Value.Lines
             Expect.isTrue (lines |> List.exists (fun l -> l.Contains "\"total\":6.5")) "the step worked out the new formula"
             Expect.isTrue (lines |> List.exists (fun l -> l.Contains "did not run")) "and what came before it did not run again"
+        testCase "a run of the server is shown on the canvas like a dry run: what ran, what waits, what each step put out" <| fun () ->
+            let p (id: int) (kind: string) : Item = N { Id = id; Kind = kind; Title = ""; X = float32 id * 300.0f; Y = 0.0f; Params = [] }
+            let w (id: int) (a: int) (ap: string) (b: int) (bp: string) : Item = E { Id = id; From = a; FromPort = ap; To = b; ToPort = bp }
+            let flow = [ p 1 "webhook"; p 2 "http"; p 3 "deadletter"; w 10 1 "out" 2 "in"; w 11 2 "dead" 3 "in" ]
+            let run = "{\"epoch\":\"7\",\"at\":\"1000\",\"trigger\":1,\"outcome\":\"waiting\",\"waitedMs\":200,\"waiting\":[{\"step\":2,\"try\":2}],\"out\":[{\"step\":1,\"port\":\"out\",\"payload\":\"{}\"}]}"
+            let m = open_ wide flow |> send Env.none [ Msg.ShowRun run ]
+            let r = m.Report.Value
+            Expect.equal (word (stateOf r 1)) "ran" "the webhook ran"
+            Expect.equal (word (stateOf r 2)) "waiting: waiting for an answer, try 2" "the request waits for its answer"
+            Expect.isTrue (r.Lines.Head.Contains "Run 7: waiting") "the run tab names the run"
+            Expect.equal (open_ wide flow |> send Env.none [ Msg.ShowRun "not a run" ]).Report None "text that is not a run shows nothing"
         testCase "a calm run posts the invoices: nothing is kept and nobody is told" <| fun () ->
             withRun Calm Model.example <| fun r ->
                 Expect.isTrue (r.Taken |> List.contains (4, "out")) "the ERP's normal way"

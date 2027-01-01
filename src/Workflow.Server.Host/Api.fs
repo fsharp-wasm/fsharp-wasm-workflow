@@ -18,6 +18,7 @@ module Api =
 
     let private runJson (r: Record) : Json =
         JObj [ "epoch", JStr(string r.Epoch); "at", JStr(string r.At); "trigger", JNum(float r.Trigger); "outcome", JStr(History.outcome r); "waitedMs", JNum(float r.WaitedMs)
+               "waiting", JArr(r.Waiting |> List.map (fun (step, k, _) -> JObj [ "step", JNum(float step); "try", JNum(float k) ]))
                "out", JArr(r.Out |> List.map (fun (s, p, v) -> JObj [ "step", JNum(float s); "port", JStr p; "payload", JStr v ])) ]
 
     let private startedJson (x: Started) : Json =

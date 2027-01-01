@@ -130,3 +130,22 @@ module Dry =
             first |> Result.bind (fun r ->
                 let after = Plan.reachable g [ step ]
                 execute scenario g (r.Out |> List.filter (fun (id, _, _) -> not (List.contains id after))))
+
+    /// A run of the server as the editor shows it: the text is one run of `GET /api/runs` (its epoch, when it started, how it went, what every step put out, what still waits), and the report is the same
+    /// as for a dry run, so that the steps on the canvas carry what they did and the run tab lists it.  `None` for text that is not a run.
+    let ofRun (scenario: Scenario) (g: Graph) (text: string) : Report option =
+        match Json.tryParse text with
+        | Some(JObj _ as j) when (Json.field "out" j).IsSome ->
+            let out = Json.listOf "out" j |> List.map (fun o -> Json.intOr "step" 0 o, Json.stringOr "port" "" o, Json.stringOr "payload" "" o)
+            let waiting = Json.listOf "waiting" j |> List.map (fun w -> Json.intOr "step" 0 w, Json.intOr "try" 1 w)
+            let outcome = Json.stringOr "outcome" "" j
+            let name (id: int) = match Graph.node g id with Some n -> Graph.title n | None -> "step " + string id
+            let status =
+                g.Nodes |> List.choose (fun n ->
+                    match waiting |> List.tryFind (fun (id, _) -> id = n.Id) with
+                    | Some(_, k) -> Some(n.Id, Waiting("waiting for an answer, try " + string k))
+                    | None -> if out |> List.exists (fun (id, _, _) -> id = n.Id) then Some(n.Id, Succeeded) else None)
+            let head = "Run " + Json.stringOr "epoch" "" j + ": " + outcome
+            let lines = head :: (out |> List.collect (fun (id, port, payload) -> (name id + " put out" + (if port = "" then "" else " by " + port)) :: (if payload = "" then [] else [ "    " + payload ])))
+            Some { Scenario = scenario; Status = status; Taken = out |> List.map (fun (a, p, _) -> a, p); Lines = lines; Out = out; WaitedMs = Json.intOr "waitedMs" 0 j }
+        | _ -> None
