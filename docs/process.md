@@ -49,6 +49,8 @@ the host refuses on data before it asks the process, or encodes the case of the 
 | order status of the shop (`Commerce.Domain.Orders`) | 6 statuses, 5 commands with data, the stock moves of `Checkout.apply` are the effects; the wording of refusals is tested, hence `Reasons` | characterised against the function as it was (every status and command, same result and same words); the move waits for the package on nuget.org, because the shop pins by `FwVersion` |
 | boards of Teach | **not a state machine**: a card moves to any column (`CardMoved` sets the choice field), the only rule is write access to the sheet (`writable`), and the one effect is that an admission moved to "Enrolled" makes a learner and a guardian record | nothing to merge; a process would add rules that are not there.  Decision for the Teach owner: keep the boards as they are, or declare the allowed moves (and who may) as a `Process` per sheet |
 
+A fourth machine found with the stack map (2027-01-01): the ISA-18.2 alarm state machine of `FSharp.Wasm.Telemetry` (fsharp-wasm-scada) is a state machine of the same kind; not inventoried yet (its owner decides whether it moves onto a `Process`).
+
 ## State
 
 Done: library, the checks, `build/pack.sh` and `release.yml` (a run without a version is a dry run; the package was packed locally at 0.0.0-dry.1, 2026-12-31, and carries the sources under `fable/`) (`tests/Workflow.Tests/ProcessTests.fs`) under .NET and as WebAssembly GC.  Open: the editor draws and runs a process (`Audit.edges` is the interface; `src/Workflow.Editor` belongs to the flow session),
