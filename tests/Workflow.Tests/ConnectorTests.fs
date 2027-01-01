@@ -52,6 +52,24 @@ let connectors =
             Expect.isTrue (missing.Events |> List.exists (fun e -> match e with Kept(2, _, why) -> why.Contains "credential crm is not on this host" | _ -> false)) "kept with the reason, and not tried again"
             let bad = Check.run (Graph.ofItems [ n 1 "manual" []; n 2 "http" [ "url", "https://me:pw@x/y" ]; w 10 1 "out" 2 "in" ])
             Expect.isTrue (bad |> List.exists (fun p -> p.Text.Contains "does not belong in the address")) "in the address"
+        testCase "a step that has to wait puts the run down, and the answer takes it up again where it was" <| fun () ->
+            let flow = [ n 1 "manual" []; n 2 "http" [ "url", "https://x/y"; "credential", "crm" ]; n 3 "deadletter" []; n 4 "json" [ "op", "get"; "path", "ok" ]; w 10 1 "out" 2 "in"; w 11 2 "dead" 3 "in"; w 12 2 "out" 4 "in" ]
+            let host = { Host.none with Http = (fun _ -> Pending); Secret = fun _ -> Some "s3cret" }
+            let g = Graph.ofItems flow
+            let first = Engine.execute Retry.standard (Connectors.behave host) lease 1 1L Sink.empty g "{}"
+            Expect.equal (first.Waiting |> List.map fst) [ 2 ] "step 2 waits"
+            Expect.isFalse ((snd first.Waiting.Head).Contains "s3cret") "what is kept of the request has the name of the credential and not its worth"
+            Expect.isTrue ((snd first.Waiting.Head).Contains "https://x/y") "but the address"
+            Expect.equal (out 4 first) None "nothing after it ran"
+            Expect.equal ((Connectors.request host (snd first.Waiting.Head)).Value.Secret) "s3cret" "the host opens the credential again when it sends"
+            let later = Engine.resume Retry.standard (Connectors.behave host) lease 1 1L g None "{}" first [ 2, Connectors.outcomeOf (Answered(200, "{\"ok\":true}")) ]
+            Expect.equal later.Waiting [] "nothing waits any more"
+            Expect.equal (out 4 later) (Some "true") "the step after it ran on the answer"
+            Expect.isTrue (later.Events |> List.contains (Pinned 1)) "and what had been done was not done again"
+            let refused = Engine.resume Retry.standard (Connectors.behave host) lease 1 1L g None "{}" first [ 2, Connectors.outcomeOf (Answered(404, "gone")) ]
+            Expect.isTrue (refused.Events |> List.exists (fun e -> match e with Kept(2, "dead", _) -> true | _ -> false)) "a refusal that came later is kept like one that came at once"
+            let again = Engine.resume Retry.standard (Connectors.behave host) lease 1 1L g None "{}" first [ 2, Connectors.outcomeOf (Answered(503, "")) ]
+            Expect.equal (again.Waiting |> List.map fst) [ 2 ] "a passing fault asks again, and waits again"
         testCase "a kind that the host does not serve is refused with a reason" <| fun () ->
             let r = run Host.none [ n 1 "manual" []; n 2 "notify" []; w 10 1 "out" 2 "in" ] "{}"
             Expect.isTrue (r.Events |> List.exists (fun e -> match e with Stopped(2, why) -> why.Contains "no connector for notify" | _ -> false)) "said"

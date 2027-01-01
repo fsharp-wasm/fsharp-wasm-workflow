@@ -12,6 +12,8 @@ type HttpCall = { Method: string; Url: string; Body: string; Secret: string }
 type HttpAnswer =
     | Answered of status: int * body: string
     | Unreachable of reason: string
+    /// the host sends the request in a turn of its own and the answer comes later (a host that cannot wait, such as a module of the edge): the step waits, and the run is taken up again with the answer
+    | Pending
 
 /// What a flow needs from the world, as ports that the host fills: the browser's fetch, the edge host's adapters, a test's script.  `Other` is for the kinds with no connector here (a query, a mail, the ERP);
 /// it answers `None` for a step it does not serve, and the engine then refuses that step with a reason, it never pretends.
@@ -73,15 +75,31 @@ module Connectors =
         let seen = Fields.get (Graph.setting n "field") j |> Option.map Fields.text |> Option.defaultValue ""
         Ok(Route((if seen = Graph.setting n "equals" then "then" else "else"), Json.stringify j))
 
-    /// A request: success goes on, a status that may pass (too many requests, the server's fault) or no answer is tried again, any other refusal is kept.
+    /// What an answer means for the step: success goes on, a status that may pass (too many requests, the server's fault) or no answer is tried again, any other refusal is kept.
+    let outcomeOf (answer: HttpAnswer) : Outcome =
+        match answer with
+        | Answered(s, b) when s >= 200 && s < 300 -> Output b
+        | Answered(s, _) when s = 429 || s >= 500 -> Again("the service answered " + string s)
+        | Answered(s, b) -> Refused("the service answered " + string s + ": " + b)
+        | Unreachable why -> Again why
+        | Pending -> Again "no answer yet"
+
+    /// What a waiting step asked, as text for the run to keep: the request, and the NAME of its credential, never what it is worth (the host opens it again when it sends).
+    let private wanted (n: Node) (body: string) : string =
+        Json.stringify (JObj [ "method", JStr(Graph.setting n "method"); "url", JStr(Graph.setting n "url"); "body", JStr body; "credential", JStr(Graph.setting n "credential") ])
+
+    /// The request that a waiting step asked, with its credential opened by the host, to be sent; `None` for text that is not such a request.
+    let request (host: Host) (wanted: string) : HttpCall option =
+        Json.tryParse wanted |> Option.map (fun j ->
+            let name = Json.stringOr "credential" "" j
+            { Method = Json.stringOr "method" "GET" j; Url = Json.stringOr "url" "" j; Body = Json.stringOr "body" "" j; Secret = (if name = "" then "" else host.Secret name |> Option.defaultValue "") })
+
     let private http (host: Host) (n: Node) (body: string) : Outcome =
         let name = Graph.setting n "credential"
         let call (secret: string) : Outcome =
             match host.Http { Method = Graph.setting n "method"; Url = Graph.setting n "url"; Body = body; Secret = secret } with
-            | Answered(s, b) when s >= 200 && s < 300 -> Output b
-            | Answered(s, _) when s = 429 || s >= 500 -> Again("the service answered " + string s)
-            | Answered(s, b) -> Refused("the service answered " + string s + ": " + b)
-            | Unreachable why -> Again why
+            | Pending -> Await(wanted n body)
+            | answer -> outcomeOf answer
         if name = "" then call ""
         else
             match host.Secret name with

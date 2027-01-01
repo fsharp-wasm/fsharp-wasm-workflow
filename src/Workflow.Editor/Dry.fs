@@ -61,7 +61,7 @@ module Dry =
     let private statusOf (events: Event list) (id: int) : Status option =
         let mine = events |> List.filter (fun e ->
             match e with
-            | Ran(s, _) | Tried(s, _, _, _) | Kept(s, _, _) | Stopped(s, _) | Repeated s | Fenced(s, _) | Idle(s, _) | Pinned s -> s = id)
+            | Ran(s, _) | Tried(s, _, _, _) | Kept(s, _, _) | Stopped(s, _) | Repeated s | Fenced(s, _) | Idle(s, _) | Pinned s | Awaiting(s, _) -> s = id)
         let reason = mine |> List.tryPick (fun e -> match e with Kept(_, _, why) -> Some(Held why) | Stopped(_, why) -> Some(Halted why) | Fenced _ -> Some Superseded | _ -> None)
         match reason with
         | Some r -> Some r
@@ -69,7 +69,7 @@ module Dry =
             let tries = mine |> List.filter (fun e -> match e with Tried _ -> true | _ -> false) |> List.length
             if mine |> List.exists (fun e -> match e with Repeated _ -> true | _ -> false) then Some Replayed
             elif mine |> List.exists (fun e -> match e with Ran _ -> true | _ -> false) then Some(if tries > 0 then Retried tries else Succeeded)
-            else mine |> List.tryPick (fun e -> match e with Idle(_, why) -> Some(Waiting why) | _ -> None)
+            else mine |> List.tryPick (fun e -> match e with Idle(_, why) -> Some(Waiting why) | Awaiting _ -> Some(Waiting "waiting for an answer") | _ -> None)
 
     let private describe (g: Graph) (e: Event) : string =
         let who (id: int) = match Graph.node g id with Some n -> Graph.title n | None -> "step " + string id
@@ -82,6 +82,7 @@ module Dry =
         | Fenced(s, _) -> who s + " was fenced: its lease is older than one the sink has seen"
         | Idle(s, why) -> who s + " waited: " + why
         | Pinned s -> who s + " did not run: its kept answer was used"
+        | Awaiting(s, _) -> who s + " asked and is waiting for the answer"
 
     /// The run of a flow that can run (no fault in the check), or why not.
     let run (scenario: Scenario) (items: Item list) : Result<Report, string> =

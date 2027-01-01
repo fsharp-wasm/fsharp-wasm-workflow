@@ -21,7 +21,7 @@ module Api =
                "out", JArr(r.Out |> List.map (fun (s, p, v) -> JObj [ "step", JNum(float s); "port", JStr p; "payload", JStr v ])) ]
 
     let private startedJson (x: Started) : Json =
-        JObj [ "flow", JNum(float x.Flow); "trigger", JNum(float x.Trigger); "outcome", JStr(History.outcome { Flow = x.Flow; Epoch = 0L; At = 0L; Trigger = x.Trigger; Start = ""; Events = x.Run.Events; Out = x.Run.Out; WaitedMs = x.Run.WaitedMs; Over = x.Run.Over }) ]
+        JObj [ "flow", JNum(float x.Flow); "trigger", JNum(float x.Trigger); "outcome", JStr(History.outcome { Flow = x.Flow; Epoch = 0L; At = 0L; Trigger = x.Trigger; Start = ""; Events = x.Run.Events; Out = x.Run.Out; WaitedMs = x.Run.WaitedMs; Waiting = x.Run.Waiting; Over = x.Run.Over }) ]
 
     /// The id of a delivery: the header of the caller, or else the next number of the history.
     let private epochOf (req: Request) (s: State) : int64 =

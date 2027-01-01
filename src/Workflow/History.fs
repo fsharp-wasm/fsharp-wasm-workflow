@@ -12,6 +12,8 @@ type Record =
       Events: Event list
       Out: (int * string * string) list
       WaitedMs: int
+      /// the steps that waited for an answer when the run was put down (none once it is over)
+      Waiting: (int * string) list
       Over: bool }
 
 /// The history of runs: a journal of `Record`s, on one chain per flow, so that "the runs of this flow" does not scan the runs of the others.  A value: a view that someone holds stays as it was.
@@ -25,7 +27,7 @@ module History =
 
     /// Keeps a run.
     let add (flow: int) (epoch: int64) (at: int64) (trigger: int) (start: string) (run: Run) (log: Log) : Log =
-        Journal.append [ slot flow ] { Flow = flow; Epoch = epoch; At = at; Trigger = trigger; Start = start; Events = run.Events; Out = run.Out; WaitedMs = run.WaitedMs; Over = run.Over } log
+        Journal.append [ slot flow ] { Flow = flow; Epoch = epoch; At = at; Trigger = trigger; Start = start; Events = run.Events; Out = run.Out; WaitedMs = run.WaitedMs; Waiting = run.Waiting; Over = run.Over } log
 
     /// The runs of a flow, the latest first.
     let ofFlow (flow: int) (log: Log) : Record list = Journal.chain (slot flow) log
@@ -36,6 +38,7 @@ module History =
     /// How a run went, in one word for a list: it ran, something was kept in the dead letters, or it stopped.
     let outcome (r: Record) : string =
         if r.Over then "stopped"
+        elif not r.Waiting.IsEmpty then "waiting"
         elif r.Events |> List.exists (fun e -> match e with Kept _ -> true | _ -> false) then "kept something"
         else "ran"
 
@@ -50,4 +53,4 @@ module History =
     /// Runs a kept run again from a step: the same trigger and start, the steps before it pinned.  Effects of the steps after it are done once per key, as in any run: a step that did its effect with
     /// the same item gives the first answer back, and one whose item changed does it.
     let rerunFrom (policy: Retry.Policy) (behave: Engine.Behaviour) (lease: Lease) (epoch: int64) (sink: Sink) (g: Graph) (step: int) (r: Record) : Run =
-        Engine.executeWith policy behave lease r.Flow epoch sink g (pinsBefore g step r) (Some r.Trigger) r.Start
+        Engine.executeWith policy behave lease r.Flow epoch sink g (pinsBefore g step r) [] (Some r.Trigger) r.Start
