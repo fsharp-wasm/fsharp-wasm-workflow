@@ -317,6 +317,16 @@ let dryRun =
             Expect.equal (word (stateOf r 2)) "waiting: waiting for an answer, try 2" "the request waits for its answer"
             Expect.isTrue (r.Lines.Head.Contains "Run 7: waiting") "the run tab names the run"
             Expect.equal (open_ wide flow |> send Env.none [ Msg.ShowRun "not a run" ]).Report None "text that is not a run shows nothing"
+        testCase "a process is shown in its own tab, from its outline, and the tab is there only when there is one" <| fun () ->
+            let outline : Workflow.Process.Outline =
+                { Name = "Budget"; States = [ "Draft", true, false, false; "Approved", false, true, false ]
+                  Edges = [ "Draft", "Approved", "approve", "finance", "Approve" ]; Problems = [] }
+            let m0 = open_ wide Model.example
+            Expect.equal m0.Outline None "none at first"
+            let m1 = m0 |> send Env.none [ Msg.ShowProcess outline ]
+            Expect.equal m1.Tab ProcessTab "the tab opens"
+            Expect.equal m1.Outline (Some outline) "with the outline"
+            Expect.equal (m1 |> send Env.none [ Msg.ShowTab Run ]).Tab Run "and the other tabs are still there"
         testCase "a calm run posts the invoices: nothing is kept and nobody is told" <| fun () ->
             withRun Calm Model.example <| fun r ->
                 Expect.isTrue (r.Taken |> List.contains (4, "out")) "the ERP's normal way"
