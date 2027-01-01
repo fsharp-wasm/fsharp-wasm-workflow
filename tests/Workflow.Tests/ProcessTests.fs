@@ -22,6 +22,7 @@ let budget : Process<St, Ev, Role, Fx> =
       Events = [ Submit; Approve; Reject; Lock; Expire ]
       Start = Draft
       Final = [ Locked ]
+      Frozen = [ Approved; Locked ]
       Transitions =
         [ t Draft Submit InReview (Roles [ Author; Admin ]) [ Notify "approver" ] "Send for review"
           t InReview Approve Approved (Condition("someone other than the author", fun a -> not (List.contains Author a.Roles) && List.contains Approver a.Roles)) [ StartFlow "publish-budget" ] "Approve"
@@ -118,6 +119,10 @@ let journal : Test =
             Expect.equal (Case.state budget "b2" j |> Option.map Result.isOk) (Some true) "second case"
             Expect.equal (Case.facts budget "b1" j |> List.length) 1 "first case untouched"
             Expect.equal (Case.state budget "nobody" j) None "not begun"
+        testCase "a note goes with the fact (the scenario of an approval)" <| fun () ->
+            match Case.applyWith budget "b1" "n1" "Base case" Submit ann 1L begun with
+            | Ok o -> Expect.equal ((Case.facts budget "b1" o.Journal |> List.last).Note) "Base case" "note"
+            | Error r -> failwith r.Words
         testCase "the journal is a value: a snapshot taken before a step does not change" <| fun () ->
             let before = begun
             let _ = run before "k1" Submit ann 10L
@@ -147,7 +152,7 @@ let reacting : Test =
             let fresh = Journal.since seen j
             Expect.equal (fresh |> Array.map (fun f -> f.To)) [| "approved" |] "what is new"
             Expect.equal (Reaction.matching { Process = Some "budget"; Event = Some "approve"; To = None } (Journal.toArray j) |> Array.length) 1 "a trigger"
-            Expect.equal (Reaction.occurrence (Journal.toArray j).[2]) ("budget.approve", "{\"case\":\"b1\",\"from\":\"in review\",\"to\":\"approved\",\"by\":\"bob\",\"at\":20,\"key\":\"k2\"}") "as an event of the flow engine"
+            Expect.equal (Reaction.occurrence (Journal.toArray j).[2]) ("budget.approve", "{\"case\":\"b1\",\"from\":\"in review\",\"to\":\"approved\",\"by\":\"bob\",\"at\":20,\"key\":\"k2\",\"note\":\"\"}") "as an event of the flow engine"
     ]
 
 let audit : Test =
@@ -172,4 +177,50 @@ let audit : Test =
             Expect.equal (Audit.edges budget |> List.head) ("draft", "in review", "submit") "first edge"
     ]
 
-let suites : Test list = [ step; journal; timers; reacting; audit ]
+// Characterisation of the forecast's budget cycle (fsharp-wasm-accounting src/Forecast/Cycle.fs, develop b4eb339, per its session 2027-01-01): Stage Draft|InReview|Approved, Move Submit|Approve|Return.
+// No identities there: "approver" is a switch of the device, so the actor is either a plain user or an approver.  Submit is also refused while the forecast has check problems: that is data,
+// so the host refuses it before it asks the process (see docs/process.md, "What it is not").  "Locked" is Stage <> Draft, not a state of its own.
+type Stage = SDraft | SReview | SApproved
+type Move = MSubmit | MApprove | MReturn
+type Rl = User | ApproverRole
+
+let private cycle : Process<Stage, Move, Rl, unit> =
+    let tr from on to' who : Transition<Stage, Move, Rl, unit> = { From = from; On = on; To = to'; Who = who; Effects = []; Says = "" }
+    { Name = "forecast-budget"
+      States = [ SDraft; SReview; SApproved ]
+      Events = [ MSubmit; MApprove; MReturn ]
+      Start = SDraft
+      Final = []
+      Frozen = [ SReview; SApproved ]
+      Transitions =
+        [ tr SDraft MSubmit SReview Anyone
+          tr SReview MApprove SApproved (Roles [ ApproverRole ])
+          tr SReview MReturn SDraft Anyone
+          tr SApproved MReturn SDraft (Roles [ ApproverRole ]) ]
+      Timers = []
+      Undo = Roles []
+      StateName = fun s -> match s with SDraft -> "draft" | SReview -> "in review" | SApproved -> "approved"
+      EventName = fun e -> match e with MSubmit -> "submit" | MApprove -> "approve" | MReturn -> "return"
+      RoleName = fun r -> match r with User -> "a user" | ApproverRole -> "an approver"
+      EffectName = fun () -> "" }
+
+let budgetCycle : Test =
+    testList "process: the forecast's budget cycle, characterised" [
+        testCase "every stage, move and person gives what Cycle.fs gives, and the audit finds nothing" <| fun () ->
+            let who = [ ("user", Actor.person "u" [ User ]); ("approver", Actor.person "a" [ User; ApproverRole ]) ]
+            // (stage, move, may a plain user, may an approver) -> the stage after; None = refused
+            let table =
+                [ (SDraft, MSubmit, Some SReview, Some SReview); (SDraft, MApprove, None, None); (SDraft, MReturn, None, None)
+                  (SReview, MSubmit, None, None); (SReview, MApprove, None, Some SApproved); (SReview, MReturn, Some SDraft, Some SDraft)
+                  (SApproved, MSubmit, None, None); (SApproved, MApprove, None, None); (SApproved, MReturn, None, Some SDraft) ]
+            for (st, mv, asUser, asApprover) in table do
+                let got a = Process.step cycle st mv a |> Result.toOption |> Option.map fst
+                Expect.equal (got (snd who.[0])) asUser ("user: " + string st + " " + string mv)
+                Expect.equal (got (snd who.[1])) asApprover ("approver: " + string st + " " + string mv)
+            Expect.equal (Audit.check cycle) [] "clean"
+            Expect.equal ([ SDraft; SReview; SApproved ] |> List.map (Process.frozen cycle)) [ false; true; true ] "locked = not draft"
+        testCase "an author who is also an approver can approve their own budget, as today (a difference to budget above: a decision for the merge)" <| fun () ->
+            Expect.equal (Result.isOk (Process.step cycle SReview MApprove (Actor.person "ann" [ User; ApproverRole ]))) true "as today"
+    ]
+
+let suites : Test list = [ step; journal; timers; reacting; audit; budgetCycle ]

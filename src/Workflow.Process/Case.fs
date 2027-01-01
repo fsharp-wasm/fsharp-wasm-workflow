@@ -23,6 +23,8 @@ type Fact =
       To: string
       By: string
       At: int64
+      /// free text that goes with the fact (a comment, the scenario a budget was approved in)
+      Note: string
       Effects: string list }
 
 /// What a call changed: the journal, the state the case is in now, the effects to carry out, and whether the call was a repeat of a key already seen (nothing changed then).
@@ -39,8 +41,8 @@ module Case =
             h <- (h ^^^ uint32 c) * 16777619u
         int h
 
-    let private fact (p: Process<'s, 'e, 'r, 'x>) (case: string) (idem: string) (kind: FactKind) (ev: string) (from: string) (to': string) (by: string) (at: int64) (fx: string list) : Fact =
-        { Process = p.Name; Case = case; Key = idem; Kind = kind; Event = ev; From = from; To = to'; By = by; At = at; Effects = fx }
+    let private fact (p: Process<'s, 'e, 'r, 'x>) (case: string) (idem: string) (kind: FactKind) (ev: string) (from: string) (to': string) (by: string) (at: int64) (note: string) (fx: string list) : Fact =
+        { Process = p.Name; Case = case; Key = idem; Kind = kind; Event = ev; From = from; To = to'; By = by; At = at; Note = note; Effects = fx }
 
     /// The facts of a case, oldest first.
     let facts (p: Process<'s, 'e, 'r, 'x>) (case: string) (j: Journal<Fact>) : Fact list =
@@ -77,10 +79,10 @@ module Case =
         if seen p case idem j || not (List.isEmpty (facts p case j)) then { Journal = j; State = p.Start; Effects = []; Repeat = true }
         else
             let s = p.StateName p.Start
-            { Journal = Journal.append [ key p.Name case ] (fact p case idem Opened "" "" s by at []) j; State = p.Start; Effects = []; Repeat = false }
+            { Journal = Journal.append [ key p.Name case ] (fact p case idem Opened "" "" s by at "" []) j; State = p.Start; Effects = []; Repeat = false }
 
     /// Take an event.  The step is `Process.step`; if it is Ok the fact goes on the journal, with who and when.  The same `idem` again changes nothing and says so (`Repeat`).
-    let apply (p: Process<'s, 'e, 'r, 'x>) (case: string) (idem: string) (event: 'e) (actor: Actor<'r>) (at: int64) (j: Journal<Fact>) : Result<Outcome<'s, 'x>, Refusal> =
+    let applyWith (p: Process<'s, 'e, 'r, 'x>) (case: string) (idem: string) (note: string) (event: 'e) (actor: Actor<'r>) (at: int64) (j: Journal<Fact>) : Result<Outcome<'s, 'x>, Refusal> =
         match state p case j with
         | None -> Error (Process.refusalUnknown ("case " + case))
         | Some (Error r) -> Error r
@@ -89,8 +91,12 @@ module Case =
             else
                 Process.step p now event actor
                 |> Result.map (fun (next, fx) ->
-                    let f = fact p case idem Stepped (p.EventName event) (p.StateName now) (p.StateName next) actor.Id at (List.map p.EffectName fx)
+                    let f = fact p case idem Stepped (p.EventName event) (p.StateName now) (p.StateName next) actor.Id at note (List.map p.EffectName fx)
                     { Journal = Journal.append [ key p.Name case ] f j; State = next; Effects = fx; Repeat = false })
+
+    /// `applyWith` without a note.
+    let apply (p: Process<'s, 'e, 'r, 'x>) (case: string) (idem: string) (event: 'e) (actor: Actor<'r>) (at: int64) (j: Journal<Fact>) : Result<Outcome<'s, 'x>, Refusal> =
+        applyWith p case idem "" event actor at j
 
     /// Take back the last step that counts: who did it, or whoever `Undo` of the process names.  It is a fact of its own (nothing is deleted); the effects of the step are the host's to compensate.
     let undo (p: Process<'s, 'e, 'r, 'x>) (case: string) (idem: string) (actor: Actor<'r>) (at: int64) (j: Journal<Fact>) : Result<Outcome<'s, 'x>, Refusal> =
@@ -103,7 +109,7 @@ module Case =
                 Process.mayUndo p actor last.By
                 |> Result.bind (fun () -> stateOfName p last.From)
                 |> Result.map (fun before ->
-                    let f = fact p case idem Undone last.Event last.To last.From actor.Id at []
+                    let f = fact p case idem Undone last.Event last.To last.From actor.Id at "" []
                     { Journal = Journal.append [ key p.Name case ] f j; State = before; Effects = []; Repeat = false })
         | _ -> Error Process.refusalNothingToUndo
 

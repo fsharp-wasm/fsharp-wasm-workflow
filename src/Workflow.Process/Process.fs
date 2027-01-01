@@ -26,6 +26,8 @@ type Process<'s, 'e, 'r, 'x when 's: equality and 'e: equality and 'r: equality>
       Events: 'e list
       Start: 's
       Final: 's list
+      /// states in which the record is frozen: the host refuses every change of the data there (the budget cycle: all but draft)
+      Frozen: 's list
       Transitions: Transition<'s, 'e, 'r, 'x> list
       Timers: Timer<'s, 'e> list
       /// who may take back the last step (the person who took it always may)
@@ -72,6 +74,8 @@ module Process =
         | Anyone -> "anyone"
         | Roles rs -> joinWords (rs |> List.map p.RoleName)
         | Condition(words, _) -> words
+
+    let frozen (p: Process<'s, 'e, 'r, 'x>) (s: 's) : bool = List.contains s p.Frozen
 
     let isFinal (p: Process<'s, 'e, 'r, 'x>) (s: 's) : bool = List.contains s p.Final
 
