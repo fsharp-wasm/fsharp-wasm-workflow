@@ -33,6 +33,9 @@ page, the editor and the check read the same value.
 
 Cases are named by text (an order number); their facts sit under the key `Case.key process case` (FNV-1a), and every read filters on the names, so a collision of two keys does not mix cases.
 
+A process step is recorded as a fact on the journal; a flow's Event trigger sees it as the occurrence ("<process>.<event>", {case, from, to, by, at, key}), and the fact's key is the idempotence key of the run it starts.
+(The payload also carries `note`, the free text of the fact.  The host maps `Reaction.occurrence` to the engine's `Occurrence`; `Workflow` does not reference this library.)
+
 ## What it is not
 
 No server, no clock, no storage: the host carries out effects, gives the time, and keeps the journal.  Data of a case (an amount, an address) is not in the process: an event is a name, and a condition sees the actor, not the data;
