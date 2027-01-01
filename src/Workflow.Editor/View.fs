@@ -406,8 +406,9 @@ module View =
                 | None -> []
             let mine = Check.ofNodeId problems n.Id
             let notes = if mine.IsEmpty then [] else [ problemList ui g mine width ]
+            let test = button ui "inspector/test" "Test this step" Button.Secondary 160.0f true (TestStep n.Id), th.ControlHeight
             let remove = button ui "inspector/delete" "Delete step" Button.Danger 120.0f true Delete, th.ControlHeight
-            stack 14.0f ([ (kind, kindH); title ] @ ps @ portsList @ notes @ [ remove ])
+            stack 14.0f ([ (kind, kindH); title ] @ ps @ portsList @ notes @ [ test; remove ])
         | _, [ id ] when (g.Edges |> List.exists (fun e -> e.Id = id)) ->
             let e = g.Edges |> List.find (fun e -> e.Id = id)
             let a, b = Graph.node g e.From, Graph.node g e.To

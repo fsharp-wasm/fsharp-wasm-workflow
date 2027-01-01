@@ -293,6 +293,30 @@ let dryRun =
                 Expect.isTrue (r.Lines |> List.exists (fun l -> l.Contains "\"total\":10")) "price times quantity, worked out by the formula step"
                 Expect.isTrue (r.Taken |> List.contains (3, "then")) "the branch read the field it was given and went the way for 10"
                 Expect.isTrue (r.Lines |> List.exists (fun l -> l.StartsWith "    " && l.Contains "\"total\":10") && r.Taken |> List.contains (4, "out")) "and the request went out and came back"
+        testCase "a step is tested on what the last run gave it: change a setting, test, and only that step and what follows run again" <| fun () ->
+            let p (id: int) (kind: string) (ps: (string * string) list) : Item = N { Id = id; Kind = kind; Title = ""; X = float32 id * 300.0f; Y = 0.0f; Params = ps }
+            let w (id: int) (a: int) (ap: string) (b: int) (bp: string) : Item = E { Id = id; From = a; FromPort = ap; To = b; ToPort = bp }
+            let flow = [ p 1 "webhook" []; p 2 "expression" []; p 3 "deadletter" []; w 10 1 "out" 2 "in"; w 11 2 "out" 3 "in" ]
+            let m0 = open_ wide flow |> send Env.none [ Msg.StartRun ]
+            Expect.isTrue (m0.Report.Value.Lines |> List.exists (fun l -> l.Contains "\"total\":10")) "the first run: 2.5 times 4"
+            let m1 = m0 |> send Env.none [ Msg.SetParam(2, "formula", "=price+quantity"); Msg.Select [ 2 ] ]
+            Expect.equal m1.Report None "an edit ends the report"
+            Expect.isTrue m1.Last.IsSome "but the last run is kept"
+            let m2 = m1 |> send Env.none [ Msg.TestStep 2 ]
+            let lines = m2.Report.Value.Lines
+            Expect.isTrue (lines |> List.exists (fun l -> l.Contains "\"total\":6.5")) "the step worked out the new formula"
+            Expect.isTrue (lines |> List.exists (fun l -> l.Contains "did not run")) "and what came before it did not run again"
+        testCase "a run of the server is shown on the canvas like a dry run: what ran, what waits, what each step put out" <| fun () ->
+            let p (id: int) (kind: string) : Item = N { Id = id; Kind = kind; Title = ""; X = float32 id * 300.0f; Y = 0.0f; Params = [] }
+            let w (id: int) (a: int) (ap: string) (b: int) (bp: string) : Item = E { Id = id; From = a; FromPort = ap; To = b; ToPort = bp }
+            let flow = [ p 1 "webhook"; p 2 "http"; p 3 "deadletter"; w 10 1 "out" 2 "in"; w 11 2 "dead" 3 "in" ]
+            let run = "{\"epoch\":\"7\",\"at\":\"1000\",\"trigger\":1,\"outcome\":\"waiting\",\"waitedMs\":200,\"waiting\":[{\"step\":2,\"try\":2}],\"out\":[{\"step\":1,\"port\":\"out\",\"payload\":\"{}\"}]}"
+            let m = open_ wide flow |> send Env.none [ Msg.ShowRun run ]
+            let r = m.Report.Value
+            Expect.equal (word (stateOf r 1)) "ran" "the webhook ran"
+            Expect.equal (word (stateOf r 2)) "waiting: waiting for an answer, try 2" "the request waits for its answer"
+            Expect.isTrue (r.Lines.Head.Contains "Run 7: waiting") "the run tab names the run"
+            Expect.equal (open_ wide flow |> send Env.none [ Msg.ShowRun "not a run" ]).Report None "text that is not a run shows nothing"
         testCase "a calm run posts the invoices: nothing is kept and nobody is told" <| fun () ->
             withRun Calm Model.example <| fun r ->
                 Expect.isTrue (r.Taken |> List.contains (4, "out")) "the ERP's normal way"

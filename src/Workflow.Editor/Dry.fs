@@ -31,6 +31,8 @@ type Report =
       Taken: (int * string) list
       /// what the run did, in words, in order
       Lines: string list
+      /// what every step put out, as (step, port, payload): what a test of one step starts from
+      Out: (int * string * string) list
       WaitedMs: int }
 
 /// A dry run of a flow through the engine of this library, with services that are made up: a step is not connected to anything, and what it "answers" is what the scenario says.  It shows what the
@@ -102,14 +104,48 @@ module Dry =
         | Ran(step, port) when port <> "" -> r.Out |> List.tryFind (fun (s, p, _) -> s = step && p = port) |> Option.map (fun (_, _, payload) -> "    " + payload) |> Option.toList
         | _ -> []
 
+    let private refusal : string = "Fix the faults in the Problems tab first: a flow with a fault does not run."
+
+    /// One run through the engine, with some steps pinned to what they gave before.
+    let private execute (scenario: Scenario) (g: Graph) (pins: (int * string * string) list) : Result<Report, string> =
+        match Lease.take 1 0L 60000L Lease.none with
+        | Error _ -> Error "No lease could be taken."
+        | Ok(lease, _) ->
+            let r = Engine.executeWith Retry.standard (behave scenario) lease 1 1L Sink.empty g pins [] None start
+            let status = g.Nodes |> List.choose (fun n -> statusOf r.Events n.Id |> Option.map (fun s -> n.Id, s))
+            Ok { Scenario = scenario; Status = status; Taken = r.Out |> List.map (fun (a, p, _) -> a, p); Lines = r.Events |> List.collect (fun e -> describe g e :: shown r e); Out = r.Out; WaitedMs = r.WaitedMs }
+
     /// The run of a flow that can run (no fault in the check), or why not.
     let run (scenario: Scenario) (items: Item list) : Result<Report, string> =
         let g = Graph.ofItems items
-        if not (Check.publishable (Check.run g)) then Error "Fix the faults in the Problems tab first: a flow with a fault does not run."
+        if not (Check.publishable (Check.run g)) then Error refusal else execute scenario g []
+
+    /// A test of one step: what came before it is what the last run gave (a run is made first when there is none), and the step and what follows it run again.  Change a setting, test, read what came out:
+    /// no need to run the whole flow to see what one step does.
+    let test (scenario: Scenario) (items: Item list) (before: Report option) (step: int) : Result<Report, string> =
+        let g = Graph.ofItems items
+        if not (Check.publishable (Check.run g)) then Error refusal
         else
-            match Lease.take 1 0L 60000L Lease.none with
-            | Error _ -> Error "No lease could be taken."
-            | Ok(lease, _) ->
-                let r = Engine.execute Retry.standard (behave scenario) lease 1 1L Sink.empty g start
-                let status = g.Nodes |> List.choose (fun n -> statusOf r.Events n.Id |> Option.map (fun s -> n.Id, s))
-                Ok { Scenario = scenario; Status = status; Taken = r.Out |> List.map (fun (a, p, _) -> a, p); Lines = r.Events |> List.collect (fun e -> describe g e :: shown r e); WaitedMs = r.WaitedMs }
+            let first = match before with Some r -> Ok r | None -> execute scenario g []
+            first |> Result.bind (fun r ->
+                let after = Plan.reachable g [ step ]
+                execute scenario g (r.Out |> List.filter (fun (id, _, _) -> not (List.contains id after))))
+
+    /// A run of the server as the editor shows it: the text is one run of `GET /api/runs` (its epoch, when it started, how it went, what every step put out, what still waits), and the report is the same
+    /// as for a dry run, so that the steps on the canvas carry what they did and the run tab lists it.  `None` for text that is not a run.
+    let ofRun (scenario: Scenario) (g: Graph) (text: string) : Report option =
+        match Json.tryParse text with
+        | Some(JObj _ as j) when (Json.field "out" j).IsSome ->
+            let out = Json.listOf "out" j |> List.map (fun o -> Json.intOr "step" 0 o, Json.stringOr "port" "" o, Json.stringOr "payload" "" o)
+            let waiting = Json.listOf "waiting" j |> List.map (fun w -> Json.intOr "step" 0 w, Json.intOr "try" 1 w)
+            let outcome = Json.stringOr "outcome" "" j
+            let name (id: int) = match Graph.node g id with Some n -> Graph.title n | None -> "step " + string id
+            let status =
+                g.Nodes |> List.choose (fun n ->
+                    match waiting |> List.tryFind (fun (id, _) -> id = n.Id) with
+                    | Some(_, k) -> Some(n.Id, Waiting("waiting for an answer, try " + string k))
+                    | None -> if out |> List.exists (fun (id, _, _) -> id = n.Id) then Some(n.Id, Succeeded) else None)
+            let head = "Run " + Json.stringOr "epoch" "" j + ": " + outcome
+            let lines = head :: (out |> List.collect (fun (id, port, payload) -> (name id + " put out" + (if port = "" then "" else " by " + port)) :: (if payload = "" then [] else [ "    " + payload ])))
+            Some { Scenario = scenario; Status = status; Taken = out |> List.map (fun (a, p, _) -> a, p); Lines = lines; Out = out; WaitedMs = Json.intOr "waitedMs" 0 j }
+        | _ -> None
