@@ -30,6 +30,8 @@ type Process<'s, 'e, 'r, 'x when 's: equality and 'e: equality and 'r: equality>
       Frozen: 's list
       Transitions: Transition<'s, 'e, 'r, 'x> list
       Timers: Timer<'s, 'e> list
+      /// what a refusal says when the process has a better sentence than the generic one: (state, Some event) for an event that cannot be done there, (state, None) for a final state
+      Reasons: ('s * 'e option * string) list
       /// who may take back the last step (the person who took it always may)
       Undo: Who<'r>
       StateName: 's -> string
@@ -77,6 +79,9 @@ module Process =
 
     let frozen (p: Process<'s, 'e, 'r, 'x>) (s: 's) : bool = List.contains s p.Frozen
 
+    let private reason (p: Process<'s, 'e, 'r, 'x>) (s: 's) (e: 'e option) (generic: string) : string =
+        p.Reasons |> List.tryPick (fun (rs, re, words) -> if rs = s && re = e then Some words else None) |> Option.defaultValue generic
+
     let isFinal (p: Process<'s, 'e, 'r, 'x>) (s: 's) : bool = List.contains s p.Final
 
     /// The transitions that leave a state.
@@ -89,10 +94,10 @@ module Process =
 
     /// One step: the new state and the effects, or the refusal.  Among transitions of one state and event the first the actor may take wins, so an order is a priority.
     let step (p: Process<'s, 'e, 'r, 'x>) (state: 's) (event: 'e) (actor: Actor<'r>) : Result<'s * 'x list, Refusal> =
-        if isFinal p state then Error (refuse Ended ("The process '" + p.Name + "' has ended in '" + p.StateName state + "'."))
+        if isFinal p state then Error (refuse Ended (reason p state None ("The process '" + p.Name + "' has ended in '" + p.StateName state + "'.")))
         else
             match from p state |> List.filter (fun t -> t.On = event) with
-            | [] -> Error (refuse NoWay ("'" + p.EventName event + "' is not possible in '" + p.StateName state + "'."))
+            | [] -> Error (refuse NoWay (reason p state (Some event) ("'" + p.EventName event + "' is not possible in '" + p.StateName state + "'.")))
             | ts ->
                 match ts |> List.tryFind (fun t -> Result.isOk (allowed p actor t)) with
                 | Some t -> Ok (t.To, t.Effects)
