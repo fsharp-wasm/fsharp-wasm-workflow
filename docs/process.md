@@ -41,6 +41,26 @@ A process step is recorded as a fact on the journal; a flow's Event trigger sees
 No server, no clock, no storage: the host carries out effects, gives the time, and keeps the journal.  Data of a case (an amount, an address) is not in the process: an event is a name, and a condition sees the actor, not the data;
 the host refuses on data before it asks the process, or encodes the case of the data as a state.  Effects are not rolled back by `undo`.
 
+## Where a state lives: on a node of the data graph (2027-01-01, for fsharp-wasm#83; read against docs/navigation.md, nothing new built)
+
+**The status of a thing is not stored on its node.  It is the replay of the facts of the case whose name is the node's id.**  There is one graph (the data graph, the ids are the spine); a process adds no second one:
+
+- **The case is the node.**  `Case.apply process "<node id>" …` puts the facts on the one journal under `Case.key`.  The node keeps no `status` field that a step writes: that would be a copy, and a copy goes stale (a step that wrote the field and a journal that disagrees).  What a list or a filter needs ("all orders that are paid") is a **calc over the journal** (`Graph.Engine`, a column of `Live`), derived, never a source.
+- **Two histories, two jobs, one id.**  The node's edits (`Graph.Timeline`: who changed which field) and the node's status (`Case.history`: who took which step when, with the words of what they did) are different tapes of the same node; neither holds the other's data.
+- **Gap: the key is a hash of text.**  A node id is an `int`, the journal key is FNV of "process/case", and every read filters on the names.  It works, and a collision costs only a longer chain.  Better, and small: `Case.keyOfNode id` using the id itself as the journal key (no hash, and "what happened to this node" follows one chain, as `Persist.Journal` intends).  Not built; an issue when the navigation work wants it.
+- **The place selects the case.**  A place is a path of ids (`[ workspace; plan; order ]`); the last id that has a process is the case on screen.  Entering a drawer changes the place, and with it which case the status strip shows; a process never keeps a "current" of its own.
+
+**What a screen shows of a state** is three calls that exist today, and a record the host makes of them (a shared `StatusView` type is not written; it is worth one if two hosts build the same record):
+
+| shows | from | words |
+| --- | --- | --- |
+| where it is | `Case.state` (by the name `p.StateName`) | "in review" |
+| what may be done next | `Process.buttons p state actor`: `Says`, and `Verdict` | "Approve" enabled; "Send back" disabled: "'return' in 'approved' may be done by an approver; ann may not." |
+| how it got here | `Case.history`: `By`, `At`, `Event`, `Note` | "bob approved it, 20 Jan" |
+| whether it may be changed | `Process.frozen p state` | "locked: return it to draft to change it" |
+
+A disabled button carries its reason, so a person sees what is possible and why the rest is not; an expert gets the same buttons as keys.  What a view must not do: keep its own list of states or its own "allowed" rules.  It asks the process.
+
 ## The consumers (2027-01-01)
 
 | consumer | what was found | state |
