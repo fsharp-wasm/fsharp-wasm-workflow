@@ -278,6 +278,21 @@ let persistence =
 
 let dryRun =
     testList "Editor dry run" [
+        testCase "the run view shows what each step put out, under the line that says it ran" <| fun () ->
+            withRun Calm Model.example <| fun r ->
+                let ranAt = r.Lines |> List.findIndex (fun l -> l.Contains "Query ran")
+                Expect.isTrue (r.Lines.[ranAt + 1].StartsWith "    ") "the data is under the line, indented"
+                Expect.isTrue (r.Lines.[ranAt + 1].Contains "\"query\":true") "and it is what the step put out: the item, marked"
+        testCase "the dry run runs the real steps: a formula works out its field, a branch reads its field, a request echoes" <| fun () ->
+            let p (id: int) (kind: string) (ps: (string * string) list) : Item = N { Id = id; Kind = kind; Title = ""; X = 0.0f; Y = 0.0f; Params = ps }
+            let w (id: int) (a: int) (ap: string) (b: int) (bp: string) : Item = E { Id = id; From = a; FromPort = ap; To = b; ToPort = bp }
+            let flow = [ p 1 "webhook" []; p 2 "expression" []; p 3 "if" [ "field", "total"; "equals", "10" ]; p 4 "http" [ "url", "https://x/y" ]; p 5 "deadletter" []
+                         w 10 1 "out" 2 "in"; w 11 2 "out" 3 "in"; w 12 3 "then" 4 "in"; w 13 4 "out" 5 "in"; w 14 4 "dead" 5 "in" ]
+            Expect.equal (Check.run (Graph.ofItems flow) |> List.map (fun p -> p.Text) |> String.concat " | ") "" "no problem"
+            withRun Calm flow <| fun r ->
+                Expect.isTrue (r.Lines |> List.exists (fun l -> l.Contains "\"total\":10")) "price times quantity, worked out by the formula step"
+                Expect.isTrue (r.Taken |> List.contains (3, "then")) "the branch read the field it was given and went the way for 10"
+                Expect.isTrue (r.Lines |> List.exists (fun l -> l.StartsWith "    " && l.Contains "\"total\":10") && r.Taken |> List.contains (4, "out")) "and the request went out and came back"
         testCase "a calm run posts the invoices: nothing is kept and nobody is told" <| fun () ->
             withRun Calm Model.example <| fun r ->
                 Expect.isTrue (r.Taken |> List.contains (4, "out")) "the ERP's normal way"

@@ -11,6 +11,7 @@
     <Compile Include="Tests.fs" />
     <Compile Include="EditorTests.fs" />
     <Compile Include="ConnectorTests.fs" />
+    <Compile Include="ApiTests.fs" />
     <Compile Include="ProcessTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
@@ -19,6 +20,8 @@
     <ProjectReference Include="../../src/Workflow.Process/Workflow.Process.fsproj" />
     <ProjectReference Include="../../src/Workflow.Editor/Workflow.Editor.fsproj" />
     <ProjectReference Include="../../src/Workflow.Connectors/Workflow.Connectors.fsproj" />
+    <ProjectReference Include="../../src/Workflow.Server/Workflow.Server.fsproj" />
+    <ProjectReference Include="../../src/Workflow.Server.Host/Workflow.Server.Host.fsproj" />
     <PackageReference Include="Wasmecto" />
   </ItemGroup>
 </Project>

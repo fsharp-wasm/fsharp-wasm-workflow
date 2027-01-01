@@ -3,6 +3,7 @@ module Workflow.Tests.ConnectorTests
 open Wasmecto
 open Workflow
 open Workflow.Connectors
+open Workflow.Server
 
 let private n (id: int) (kind: string) (ps: (string * string) list) : Item = N { Id = id; Kind = kind; Title = ""; X = 0.0f; Y = 0.0f; Params = ps }
 let private w (id: int) (a: int) (aPort: string) (b: int) (bPort: string) : Item = E { Id = id; From = a; FromPort = aPort; To = b; ToPort = bPort }
@@ -36,7 +37,7 @@ let connectors =
             Expect.equal (out 2 r) (Some "{\"ok\":true}") "the third try"
             Expect.equal r.WaitedMs 600 "200 + 400 ms of waiting"
             let refused = run { Host.none with Http = fun _ -> Answered(404, "gone") } flow "{}"
-            Expect.equal (out 3 refused) None "nothing reached the end"
+            Expect.isTrue (out 3 refused).IsSome "the dead letters hold the refusal"
             Expect.isTrue (refused.Events |> List.exists (fun e -> match e with Kept(2, "dead", _) -> true | _ -> false)) "the refusal was kept"
             Expect.isTrue ((run Host.none flow "{}").Events |> List.exists (fun e -> match e with Kept(2, _, why) -> why.Contains "3 tries" | _ -> false)) "no network: tried three times, then kept"
         testCase "a credential is named in the step, opened by the host for the one call, and a secret in the address is a fault" <| fun () ->
@@ -51,9 +52,62 @@ let connectors =
             Expect.isTrue (missing.Events |> List.exists (fun e -> match e with Kept(2, _, why) -> why.Contains "credential crm is not on this host" | _ -> false)) "kept with the reason, and not tried again"
             let bad = Check.run (Graph.ofItems [ n 1 "manual" []; n 2 "http" [ "url", "https://me:pw@x/y" ]; w 10 1 "out" 2 "in" ])
             Expect.isTrue (bad |> List.exists (fun p -> p.Text.Contains "does not belong in the address")) "in the address"
+        testCase "a step that has to wait puts the run down, and the answer takes it up again where it was" <| fun () ->
+            let flow = [ n 1 "manual" []; n 2 "http" [ "url", "https://x/y"; "credential", "crm" ]; n 3 "deadletter" []; n 4 "json" [ "op", "get"; "path", "ok" ]; w 10 1 "out" 2 "in"; w 11 2 "dead" 3 "in"; w 12 2 "out" 4 "in" ]
+            let host = { Host.none with Http = (fun _ -> Pending); Secret = fun _ -> Some "s3cret" }
+            let g = Graph.ofItems flow
+            let first = Engine.execute Retry.standard (Connectors.behave host) lease 1 1L Sink.empty g "{}"
+            Expect.equal (first.Waiting |> List.map (fun (s, _, _) -> s)) [ 2 ] "step 2 waits"
+            Expect.isFalse ((let (_, _, c) = first.Waiting.Head in c).Contains "s3cret") "what is kept of the request has the name of the credential and not its worth"
+            Expect.isTrue ((let (_, _, c) = first.Waiting.Head in c).Contains "https://x/y") "but the address"
+            Expect.equal (out 4 first) None "nothing after it ran"
+            Expect.equal ((Connectors.request host (let (_, _, c) = first.Waiting.Head in c)).Value.Secret) "s3cret" "the host opens the credential again when it sends"
+            let later = Engine.resume Retry.standard (Connectors.behave host) lease 1 1L g None "{}" first [ 2, Connectors.outcomeOf (Answered(200, "{\"ok\":true}")) ]
+            Expect.equal later.Waiting [] "nothing waits any more"
+            Expect.equal (out 4 later) (Some "true") "the step after it ran on the answer"
+            Expect.isTrue (later.Events |> List.contains (Pinned 1)) "and what had been done was not done again"
+            let refused = Engine.resume Retry.standard (Connectors.behave host) lease 1 1L g None "{}" first [ 2, Connectors.outcomeOf (Answered(404, "gone")) ]
+            Expect.isTrue (refused.Events |> List.exists (fun e -> match e with Kept(2, "dead", _) -> true | _ -> false)) "a refusal that came later is kept like one that came at once"
+            let again = Engine.resume Retry.standard (Connectors.behave host) lease 1 1L g None "{}" first [ 2, Connectors.outcomeOf (Answered(503, "")) ]
+            Expect.equal (again.Waiting |> List.map (fun (s, k, _) -> s, k)) [ 2, 2 ] "a passing fault asks again, and waits again, on the second try"
+            let third = Engine.resume Retry.standard (Connectors.behave host) lease 1 1L g None "{}" again [ 2, Connectors.outcomeOf (Answered(503, "")) ]
+            let last = Engine.resume Retry.standard (Connectors.behave host) lease 1 1L g None "{}" third [ 2, Connectors.outcomeOf (Answered(503, "")) ]
+            Expect.isTrue (last.Events |> List.exists (fun e -> match e with Kept(2, "dead", why) -> why.Contains "3 tries" | _ -> false)) "and after the third try it is given up, as when nothing waits"
         testCase "a kind that the host does not serve is refused with a reason" <| fun () ->
             let r = run Host.none [ n 1 "manual" []; n 2 "notify" []; w 10 1 "out" 2 "in" ] "{}"
             Expect.isTrue (r.Events |> List.exists (fun e -> match e with Stopped(2, why) -> why.Contains "no connector for notify" | _ -> false)) "said"
     ]
 
-let suites : Test list = [ connectors ]
+let server =
+    // a webhook that calls a service, and a schedule every quarter of an hour that calls it too
+    let flow =
+        Graph.ofItems [ n 1 "webhook" [ "path", "/hooks/orders" ]; n 2 "http" [ "url", "https://crm/orders" ]; n 3 "deadletter" []; n 4 "schedule" [ "cron", "*/15 * * * *" ]; n 5 "http" [ "url", "https://crm/ticks" ]
+                        w 10 1 "out" 2 "in"; w 11 4 "out" 5 "trigger"; w 12 2 "dead" 3 "in"; w 13 5 "dead" 3 "in" ]
+    let mutable calls = 0
+    let host = { Host.none with Http = fun c -> (calls <- calls + 1; Answered(200, c.Body)) }
+    let t0 = 29979360L * 60000L
+    let live = Service.empty t0 |> Service.publish 1 "orders" flow |> Result.defaultWith failwith
+    testList "Server" [
+        testCase "a flow with a fault is not published, and says why" <| fun () ->
+            match Service.publish 2 "bad" (Graph.ofItems [ n 1 "schedule" [ "cron", "61 * * * *" ] ]) (Service.empty 0L) with
+            | Error why -> Expect.isTrue (why.Contains "outside 0-59") "in words"
+            | Ok _ -> failwith "published"
+        testCase "a request runs the flow it is for, is kept in the history, and the same request again does its effect once" <| fun () ->
+            calls <- 0
+            let s1, started = Service.handle host 1 (t0 + 1000L) 7L (Request("/hooks/orders", "{\"id\":1}")) live |> Result.defaultWith failwith
+            Expect.equal (started |> List.map (fun x -> x.Flow, x.Trigger)) [ 1, 1 ] "one run, by the webhook"
+            Expect.equal (History.ofFlow 1 s1.History |> List.length) 1 "kept"
+            let s2, again = Service.handle host 1 (t0 + 2000L) 7L (Request("/hooks/orders", "{\"id\":1}")) s1 |> Result.defaultWith failwith
+            Expect.isTrue ((List.head again).Run.Events |> List.contains (Repeated 2)) "delivered twice: the first answer came back"
+            Expect.equal s2.Sink.Applied.Length 1 "one write"
+            Expect.equal (Service.handle host 1 (t0 + 3000L) 8L (Request("/nothing", "")) s2 |> Result.map (fun (_, r) -> r.Length)) (Ok 0) "a path nobody serves starts nothing"
+        testCase "the clock runs the schedules that came due, once, and another worker is refused while the first holds the lease" <| fun () ->
+            let s1, started = Service.tick host 1 (t0 + 50L * 60000L) live |> Result.defaultWith failwith
+            Expect.equal (started |> List.map (fun x -> x.Trigger)) [ 4 ] "the schedule ran"
+            Expect.equal s1.Ticked (t0 / 60000L + 50L) "and the clock is at the minute"
+            let s2, none = Service.tick host 1 (t0 + 51L * 60000L) s1 |> Result.defaultWith failwith
+            Expect.equal none.Length 0 "nothing new in the next minute"
+            Expect.equal (Service.tick host 2 (t0 + 51L * 60000L + 30000L) s2 |> Result.map (fun _ -> ())) (Error "worker 1 holds the flows") "one worker at a time"
+    ]
+
+let suites : Test list = [ connectors; server ]

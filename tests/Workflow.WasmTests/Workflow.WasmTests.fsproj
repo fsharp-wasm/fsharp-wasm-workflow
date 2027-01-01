@@ -19,6 +19,7 @@
     <ProjectReference Include="../../src/Workflow.Process/Workflow.Process.fsproj" />
     <ProjectReference Include="../../src/Workflow.Editor/Workflow.Editor.fsproj" />
     <ProjectReference Include="../../src/Workflow.Connectors/Workflow.Connectors.fsproj" />
+    <ProjectReference Include="../../src/Workflow.Server/Workflow.Server.fsproj" />
     <PackageReference Include="Wasmecto" />
   </ItemGroup>
 </Project>

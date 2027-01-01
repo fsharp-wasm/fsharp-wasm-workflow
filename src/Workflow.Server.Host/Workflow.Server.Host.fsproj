@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The service on a host of fsharp-wasm-edge: the state in the host's key-value store as text (Codec) and the requests it answers (Api).  The exports of a module (`handle`, `tick`) come in the entry module that
+       references this; the tests of Api run under .NET, and the host path is proved by the Node test of fsharp-wasm-edge. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>FSharp.Wasm.Workflow.Server.Host</AssemblyName>
+    <RootNamespace>Workflow.Server</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Codec.fs" />
+    <Compile Include="Api.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Workflow.Server/Workflow.Server.fsproj" />
+    <PackageReference Include="FSharp.Wasm.Server" />
+    <PackageReference Include="FSharp.Wasm.Server.Host" />
+    <PackageReference Include="FSharp.Wasm.Persist" />
+  </ItemGroup>
+</Project>

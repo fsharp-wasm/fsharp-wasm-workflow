@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The flows that are published, kept running: the state of a service as a value, and the few functions that move it (a request came, a minute went by, an event was recorded).  No socket, no clock, no disk
+       of its own: the browser, Node and the edge host each bring theirs and call the same functions, so a flow behaves the same everywhere.  Written in the subset fsharp-wasm compiles. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>FSharp.Wasm.Workflow.Server</AssemblyName>
+    <RootNamespace>Workflow.Server</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Service.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Workflow/Workflow.fsproj" />
+    <ProjectReference Include="../Workflow.Connectors/Workflow.Connectors.fsproj" />
+  </ItemGroup>
+</Project>

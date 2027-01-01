@@ -1,6 +1,8 @@
 namespace Workflow.Editor
 
+open FSharp.Wasm.Data
 open Workflow
+open Workflow.Connectors
 
 /// How the simulated services behave in a dry run.
 type Scenario =
@@ -43,25 +45,35 @@ module Dry =
 
     let scenarios : Scenario list = [ Calm; Flaky; Refusing ]
 
-    /// What the trigger puts out.
-    let start : string = "order-1001"
+    /// What the trigger puts out: an item like the ones a flow works on, so that fields, formulas and branches have something to read.
+    let start : string = "{\"id\":1001,\"status\":\"paid\",\"price\":2.5,\"quantity\":4}"
 
+    /// A step that has no connector here (a query, the ERP, a mail) is made up: the item goes on, with a mark of what it passed, so that the steps after it have their fields.  What a service would answer
+    /// is not known here.
+    let private simulate (n: Node) (payload: string) : Outcome =
+        let item = match Json.tryParse payload with Some(JObj _ as j) -> j | _ -> JObj []
+        let out = Json.stringify (Fields.merge (JObj [ n.Kind, JBool true ]) item)
+        if n.Kind = "approval" then Route("approved", out) else Output out
+
+    /// The services of a dry run: a request is answered with what it was sent (or `{"ok":true}`), a credential is a placeholder that is sent nowhere, and the rest is made up.
+    let private world : Host =
+        { Http = (fun c -> Answered(200, (match Json.tryParse c.Body with Some _ -> c.Body | None -> "{\"ok\":true}")))
+          Secret = (fun _ -> Some "dry-run")
+          Other = (fun n payload -> Some(simulate n payload)) }
+
+    /// The steps run as they do on a server (fields, formulas, branches, requests: `Connectors.behave`), on services that the scenario makes calm, flaky or refusing.
     let behave (scenario: Scenario) : Engine.Behaviour =
+        let real = Connectors.behave world
         fun n attempt inputs ->
-            let spec = Graph.spec n
-            let seen = inputs |> List.map snd |> String.concat "+"
-            let out = n.Kind + "(" + seen + ")"
-            match scenario, spec with
+            match scenario, Graph.spec n with
             | Flaky, Some s when s.Category = Connector && attempt = 1 -> Again "no answer in time"
             | Refusing, Some s when s.Outputs |> List.exists (fun p -> p.Route <> Onward) -> Refused "refused (simulated)"
-            | _, Some _ when n.Kind = "if" -> Route("then", out)
-            | _, Some s when s.Outputs |> List.exists (fun p -> p.Route = Failed) && n.Kind = "approval" -> Route("approved", out)
-            | _ -> Output out
+            | _ -> real n attempt inputs
 
     let private statusOf (events: Event list) (id: int) : Status option =
         let mine = events |> List.filter (fun e ->
             match e with
-            | Ran(s, _) | Tried(s, _, _, _) | Kept(s, _, _) | Stopped(s, _) | Repeated s | Fenced(s, _) | Idle(s, _) | Pinned s -> s = id)
+            | Ran(s, _) | Tried(s, _, _, _) | Kept(s, _, _) | Stopped(s, _) | Repeated s | Fenced(s, _) | Idle(s, _) | Pinned s | Awaiting(s, _) -> s = id)
         let reason = mine |> List.tryPick (fun e -> match e with Kept(_, _, why) -> Some(Held why) | Stopped(_, why) -> Some(Halted why) | Fenced _ -> Some Superseded | _ -> None)
         match reason with
         | Some r -> Some r
@@ -69,7 +81,7 @@ module Dry =
             let tries = mine |> List.filter (fun e -> match e with Tried _ -> true | _ -> false) |> List.length
             if mine |> List.exists (fun e -> match e with Repeated _ -> true | _ -> false) then Some Replayed
             elif mine |> List.exists (fun e -> match e with Ran _ -> true | _ -> false) then Some(if tries > 0 then Retried tries else Succeeded)
-            else mine |> List.tryPick (fun e -> match e with Idle(_, why) -> Some(Waiting why) | _ -> None)
+            else mine |> List.tryPick (fun e -> match e with Idle(_, why) -> Some(Waiting why) | Awaiting _ -> Some(Waiting "waiting for an answer") | _ -> None)
 
     let private describe (g: Graph) (e: Event) : string =
         let who (id: int) = match Graph.node g id with Some n -> Graph.title n | None -> "step " + string id
@@ -82,6 +94,13 @@ module Dry =
         | Fenced(s, _) -> who s + " was fenced: its lease is older than one the sink has seen"
         | Idle(s, why) -> who s + " waited: " + why
         | Pinned s -> who s + " did not run: its kept answer was used"
+        | Awaiting(s, _) -> who s + " asked and is waiting for the answer"
+
+    /// What a step put out, under the line that says it ran: the execution view shows the data, not only that something happened.
+    let private shown (r: Run) (e: Event) : string list =
+        match e with
+        | Ran(step, port) when port <> "" -> r.Out |> List.tryFind (fun (s, p, _) -> s = step && p = port) |> Option.map (fun (_, _, payload) -> "    " + payload) |> Option.toList
+        | _ -> []
 
     /// The run of a flow that can run (no fault in the check), or why not.
     let run (scenario: Scenario) (items: Item list) : Result<Report, string> =
@@ -93,4 +112,4 @@ module Dry =
             | Ok(lease, _) ->
                 let r = Engine.execute Retry.standard (behave scenario) lease 1 1L Sink.empty g start
                 let status = g.Nodes |> List.choose (fun n -> statusOf r.Events n.Id |> Option.map (fun s -> n.Id, s))
-                Ok { Scenario = scenario; Status = status; Taken = r.Out |> List.map (fun (a, p, _) -> a, p); Lines = r.Events |> List.map (describe g); WaitedMs = r.WaitedMs }
+                Ok { Scenario = scenario; Status = status; Taken = r.Out |> List.map (fun (a, p, _) -> a, p); Lines = r.Events |> List.collect (fun e -> describe g e :: shown r e); WaitedMs = r.WaitedMs }

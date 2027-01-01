@@ -1,0 +1,104 @@
+namespace Workflow.Server
+
+open FSharp.Wasm.Data
+open FSharp.Wasm.Persist
+open FSharp.Wasm.Server
+open Workflow
+open Workflow.Connectors
+
+/// What the service answers over HTTP, as a pure function of the state, the store and the request (the tests call it without a host; the module of `Workflow.Server.Module` hands it the host's).
+///
+///   GET  /healthz
+///   GET  /api/flows                      the published flows
+///   PUT  /api/flows/:id?name=...         publish the flow file in the body (400 with the reason when it has a fault)
+///   GET  /api/runs?flow=:id              the runs of a flow, the latest first
+///   POST /api/tick                       the clock moved: the schedules that came due run
+///   ANY  /hooks/...                      a webhook: every flow with a Webhook trigger for that path runs; the header x-request-id makes a delivery twice one run
+module Api =
+
+    let private runJson (r: Record) : Json =
+        JObj [ "epoch", JStr(string r.Epoch); "at", JStr(string r.At); "trigger", JNum(float r.Trigger); "outcome", JStr(History.outcome r); "waitedMs", JNum(float r.WaitedMs)
+               "out", JArr(r.Out |> List.map (fun (s, p, v) -> JObj [ "step", JNum(float s); "port", JStr p; "payload", JStr v ])) ]
+
+    let private startedJson (x: Started) : Json =
+        JObj [ "flow", JNum(float x.Flow); "trigger", JNum(float x.Trigger); "outcome", JStr(History.outcome { Flow = x.Flow; Epoch = 0L; At = 0L; Trigger = x.Trigger; Start = ""; Events = x.Run.Events; Out = x.Run.Out; WaitedMs = x.Run.WaitedMs; Waiting = x.Run.Waiting; Over = x.Run.Over }) ]
+
+    /// The id of a delivery: the header of the caller, or else the next number of the history.
+    let private epochOf (req: Request) (s: State) : int64 =
+        match Http.header "x-request-id" req |> Option.bind Numbers.parseInt with
+        | Some n -> int64 n
+        | None -> int64 (Journal.count s.History)
+
+    /// `worker` is this instance of the service (a lease is one worker's right to run the flows for a while); `nowMs` the host's clock.
+    let route (host: Host) (worker: int) (nowMs: int64) (store: Store) (req: Request) : Response =
+        let s = Codec.load store nowMs
+        let ran (result: Result<State * Started list, string>) : Response =
+            match result with
+            | Ok(after, started) ->
+                Codec.save store (Some s) after
+                Http.json 200 (JObj [ "runs", JArr(started |> List.map startedJson) ])
+            | Error why -> Http.json 503 (JObj [ "error", JStr why ])
+        match req.Method, Http.segments req.Path with
+        | "GET", [ "healthz" ] -> Http.text 200 "ok"
+        | "GET", [ "api"; "flows" ] -> Http.json 200 (JArr(s.Flows |> List.map (fun f -> JObj [ "id", JNum(float f.Id); "name", JStr f.Name; "steps", JNum(float f.Graph.Nodes.Length) ])))
+        | "PUT", [ "api"; "flows"; id ] ->
+            match Numbers.parseInt id, FlowFile.ofJson req.Body with
+            | Some n, Some items ->
+                match Service.publish n (Http.query "name" req |> Option.defaultValue ("flow " + id)) (Graph.ofItems items) s with
+                | Ok after -> Codec.save store (Some s) after; Http.json 200 (JObj [ "published", JNum(float n) ])
+                | Error why -> Http.badRequest why
+            | _ -> Http.badRequest "expected a flow id in the path and a flow file in the body"
+        | "GET", [ "api"; "runs" ] ->
+            match Http.query "flow" req |> Option.bind Numbers.parseInt with
+            | Some f -> Http.json 200 (JArr(History.ofFlow f s.History |> List.map runJson))
+            | None -> Http.badRequest "expected ?flow=<id>"
+        | "POST", [ "api"; "tick" ] -> ran (Service.tick host worker nowMs s)
+        | _, "hooks" :: _ -> ran (Service.handle host worker nowMs (epochOf req s) (Request(req.Path, req.Body)) s)
+        | _ -> Http.notFound
+
+    /// How the host sends a request of the service's own and hands the answer back in a later turn (`Host.send` in a module of the edge; a script in the tests).
+    type Sender = HttpCall -> (HttpAnswer -> unit) -> unit
+
+    // the steps of the runs of this request that wait, with the run they belong to: (flow, epoch, step, try, what they asked)
+    let private waitsOf (keys: (int * int64) list) (s: State) : (int * int64 * int * int * string) list =
+        keys |> List.collect (fun (f, e) ->
+            match History.find f e s.History with
+            | Some r -> r.Waiting |> List.map (fun (step, k, call) -> f, e, step, k, call)
+            | None -> [])
+
+    /// After a turn: what waits and was not asked yet is sent, and when nothing waits the request is answered.  An answer takes the run up in a turn of its own, from the state as the store has it then
+    /// (other requests ran in between), and comes back here.  What is kept between turns is values, so a turn that runs again (its write lost) does the same.
+    let rec private proceed (host: Host) (worker: int) (nowMs: unit -> int64) (store: Store) (send: Sender) (reply: Response -> unit) (keys: (int * int64) list) (asked: (int * int64 * int * int) list) (state: State) : unit =
+        let waiting = waitsOf keys state
+        let fresh = waiting |> List.filter (fun (f, e, step, k, _) -> not (List.contains (f, e, step, k) asked))
+        let asked' = asked @ (fresh |> List.map (fun (f, e, step, k, _) -> f, e, step, k))
+        if waiting.IsEmpty then
+            let runs = keys |> List.choose (fun (f, e) -> History.find f e state.History)
+            reply (Http.json 200 (JObj [ "runs", JArr(runs |> List.map (fun r -> JObj [ "flow", JNum(float r.Flow); "trigger", JNum(float r.Trigger); "outcome", JStr(History.outcome r) ])) ]))
+        else
+            for (f, e, step, _, call) in fresh do
+                match Connectors.request host call with
+                | Some c ->
+                    send c (fun answer ->
+                        let before = Codec.load store (nowMs ())
+                        match Service.resume host worker (nowMs ()) f e [ step, Connectors.outcomeOf answer ] before with
+                        | Ok(after, _) ->
+                            Codec.save store (Some before) after
+                            proceed host worker nowMs store send reply keys asked' after
+                        | Error _ -> ())
+                | None -> ()
+
+    /// `route` for a host that cannot wait: a webhook or a tick starts the runs, a step that has to ask the world is sent by `send` and the run goes on when the answer comes, and the request is answered when
+    /// nothing waits any more.  `host.Http` must answer `Pending`.
+    let serve (host: Host) (worker: int) (nowMs: unit -> int64) (store: Store) (send: Sender) (req: Request) (reply: Response -> unit) : unit =
+        let s = Codec.load store (nowMs ())
+        let started (result: Result<State * Started list, string>) : unit =
+            match result with
+            | Ok(after, runs) ->
+                Codec.save store (Some s) after
+                proceed host worker nowMs store send reply (runs |> List.map (fun x -> x.Flow, x.Epoch)) [] after
+            | Error why -> reply (Http.json 503 (JObj [ "error", JStr why ]))
+        match req.Method, Http.segments req.Path with
+        | "POST", [ "api"; "tick" ] -> started (Service.tick host worker (nowMs ()) s)
+        | _, "hooks" :: _ -> started (Service.handle host worker (nowMs ()) (epochOf req s) (Request(req.Path, req.Body)) s)
+        | _ -> reply (route host worker (nowMs ()) store req)

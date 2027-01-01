@@ -61,7 +61,7 @@ module Catalogue =
           make "event" "Event" Trigger "Starts the flow when something is recorded in the journal: an order was placed, a process reached a state." [] [ Port.output "out" "Event" doc ] [ text "event" "Event name" "order.created" ] false
           make "telemetry" "Telemetry" Trigger "A live stream from a machine or a sensor." [] [ Port.output "out" "Samples" (PortType.any Tensor) ] [ text "channel" "Channel" "plc/1"; number "rate" "Samples per second" "10" ] false
           make "query" "Query" Connector "Reads rows from a database." [ Port.input "trigger" "Trigger" signal |> Port.optional ] [ Port.output "out" "Rows" (PortType.schema Document Schema.orders) ] [ text "sql" "SQL" "select * from orders" ] false
-          make "http" "HTTP request" Connector "Calls a web service; the address and the method are written out, no program runs." [ Port.input "in" "Body" doc ]
+          make "http" "HTTP request" Connector "Calls a web service; the address and the method are written out, no program runs." [ Port.input "in" "Body" doc |> Port.optional; Port.input "trigger" "Trigger" signal |> Port.optional ]
                [ Port.output "out" "Answer" doc; Port.output "dead" "Refused" doc |> Port.via Quarantined ] [ choice "method" "Method" [ "POST"; "GET"; "PUT" ]; text "url" "URL" "https://"; optional "credential" "Credential (its name)" ] true
           make "erp" "Post invoices" Connector "Commits invoices to the ERP, once per invoice." [ Port.input "in" "Invoices" (PortType.schema Document Schema.invoice) ]
                [ Port.output "out" "Posted" signal; Port.output "dead" "Rejected" doc |> Port.via Quarantined ] [ text "system" "System" "erp" ] true
