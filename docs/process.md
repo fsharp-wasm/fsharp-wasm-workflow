@@ -41,6 +41,14 @@ A process step is recorded as a fact on the journal; a flow's Event trigger sees
 No server, no clock, no storage: the host carries out effects, gives the time, and keeps the journal.  Data of a case (an amount, an address) is not in the process: an event is a name, and a condition sees the actor, not the data;
 the host refuses on data before it asks the process, or encodes the case of the data as a state.  Effects are not rolled back by `undo`.
 
+## The consumers (2027-01-01)
+
+| consumer | what was found | state |
+| --- | --- | --- |
+| budget cycle of the forecast (accounting `Cycle.fs`, b4eb339) | draft / in review / approved; `Return` from two stages with different roles; "locked" is not a state but `Stage <> Draft` (`Frozen`); journal entry `{Move; At; Scenario}` (`Note`) | characterised (all 9 stage and move combinations, both ways); the Logistic session migrates |
+| order status of the shop (`Commerce.Domain.Orders`) | 6 statuses, 5 commands with data, the stock moves of `Checkout.apply` are the effects; the wording of refusals is tested, hence `Reasons` | characterised against the function as it was (every status and command, same result and same words); the move waits for the package on nuget.org, because the shop pins by `FwVersion` |
+| boards of Teach | **not a state machine**: a card moves to any column (`CardMoved` sets the choice field), the only rule is write access to the sheet (`writable`), and the one effect is that an admission moved to "Enrolled" makes a learner and a guardian record | nothing to merge; a process would add rules that are not there.  Decision for the Teach owner: keep the boards as they are, or declare the allowed moves (and who may) as a `Process` per sheet |
+
 ## State
 
 Done: library, the checks, `build/pack.sh` and `release.yml` (a run without a version is a dry run; the package was packed locally at 0.0.0-dry.1, 2026-12-31, and carries the sources under `fable/`) (`tests/Workflow.Tests/ProcessTests.fs`) under .NET and as WebAssembly GC.  Open: the editor draws and runs a process (`Audit.edges` is the interface; `src/Workflow.Editor` belongs to the flow session),
