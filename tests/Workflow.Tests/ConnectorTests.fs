@@ -37,7 +37,7 @@ let connectors =
             Expect.equal (out 2 r) (Some "{\"ok\":true}") "the third try"
             Expect.equal r.WaitedMs 600 "200 + 400 ms of waiting"
             let refused = run { Host.none with Http = fun _ -> Answered(404, "gone") } flow "{}"
-            Expect.equal (out 3 refused) None "nothing reached the end"
+            Expect.isTrue (out 3 refused).IsSome "the dead letters hold the refusal"
             Expect.isTrue (refused.Events |> List.exists (fun e -> match e with Kept(2, "dead", _) -> true | _ -> false)) "the refusal was kept"
             Expect.isTrue ((run Host.none flow "{}").Events |> List.exists (fun e -> match e with Kept(2, _, why) -> why.Contains "3 tries" | _ -> false)) "no network: tried three times, then kept"
         testCase "a credential is named in the step, opened by the host for the one call, and a secret in the address is a fault" <| fun () ->

@@ -3,6 +3,7 @@
   <Project Path="src/Workflow.Connectors/Workflow.Connectors.fsproj" />
   <Project Path="src/Workflow.Process/Workflow.Process.fsproj" />
   <Project Path="src/Workflow.Server/Workflow.Server.fsproj" />
+  <Project Path="src/Workflow.Server.Host/Workflow.Server.Host.fsproj" />
   <Project Path="src/Workflow.Editor/Workflow.Editor.fsproj" />
   <Project Path="src/Workflow.Browser/Workflow.Browser.fsproj" />
   <Project Path="tests/Workflow.Tests/Workflow.Tests.fsproj" />

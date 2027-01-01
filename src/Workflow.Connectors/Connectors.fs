@@ -99,6 +99,8 @@ module Connectors =
             | "expression" -> onItem expression
             | "json" -> onItem fields
             | "if" -> onItem branch
+            // what is kept is kept by the engine (an effect once per key): the step only hands the item over
+            | "deadletter" -> Output(match inputs with (_, v) :: _ -> v | [] -> "")
             | "http" -> http host n (match inputs with (_, v) :: _ -> v | [] -> "")
             | kind ->
                 match host.Other n (match inputs with (_, v) :: _ -> v | [] -> "") with

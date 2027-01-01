@@ -16,6 +16,7 @@
     <Compile Include="Cron.fs" />
     <Compile Include="Check.fs" />
     <Compile Include="Doc.fs" />
+    <Compile Include="FlowFile.fs" />
     <Compile Include="Ledger.fs" />
     <Compile Include="Run.fs" />
     <Compile Include="Trigger.fs" />

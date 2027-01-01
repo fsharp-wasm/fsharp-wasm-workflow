@@ -2,4 +2,4 @@
 module Workflow.Tests.Program
 
 [<EntryPoint>]
-let main _ = if Wasmecto.Runner.runAll (fun line -> printfn "%s" line) (Workflow.Tests.Tests.suites @ Workflow.Tests.EditorTests.suites @ Workflow.Tests.ProcessTests.suites @ Workflow.Tests.ConnectorTests.suites) = 0 then 0 else 1
+let main _ = if Wasmecto.Runner.runAll (fun line -> printfn "%s" line) (Workflow.Tests.Tests.suites @ Workflow.Tests.EditorTests.suites @ Workflow.Tests.ProcessTests.suites @ Workflow.Tests.ConnectorTests.suites @ Workflow.Tests.ApiTests.suites) = 0 then 0 else 1
