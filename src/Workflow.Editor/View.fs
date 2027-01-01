@@ -253,7 +253,7 @@ module View =
                 | _ -> None)
         Group(nodes @ wires)
 
-    let private canvasScene (ui: Ui<Msg>) (m: Model) (extent: Vec2) : Scene =
+    let private flowScene (ui: Ui<Msg>) (m: Model) (extent: Vec2) : Scene =
         let th = ui.Theme
         let g = shown m
         let problems = Model.problems m
@@ -303,6 +303,59 @@ module View =
                      pointer ])
 
     // ── the palette ──────────────────────────────────────────────────────────────────────────────
+
+    /// A process drawn in place of the canvas while its tab is open: the states as boxes in layers (`Diagrams.Layered`), the steps as arrows between them with the event written on them; where it starts is marked by a
+    /// heavy frame, where it may end by a double one, and what is frozen is dimmed.
+    let private processScene (ui: Ui<Msg>) (o: Workflow.Process.Outline) (size: Vec2) : Scene =
+        let th = ui.Theme
+        let index = o.States |> List.mapi (fun i (name, _, _, _) -> name, i) |> Map.ofList
+        let boxes = o.States |> List.mapi (fun i _ -> ({ Id = i; W = 150.0f; H = 44.0f } : Box)) |> Array.ofList
+        let links =
+            o.Edges |> List.choose (fun (f, t, _, _, _) ->
+                match Map.tryFind f index, Map.tryFind t index with
+                | Some a, Some b -> Some({ From = a; To = b } : Link)
+                | _ -> None) |> Array.ofList
+        if boxes.Length = 0 then Empty
+        else
+            let layout = Layered.layout (if size.X < size.Y then TopDown else LeftRight) { Spacing.standard with Layer = 96.0f; Box = 30.0f } boxes links
+            let all = layout.Boxes |> Array.map (fun b -> b.Rect)
+            let left, top = all |> Array.map (fun r -> r.X) |> Array.min, all |> Array.map (fun r -> r.Y) |> Array.min
+            let right, bottom = all |> Array.map (fun r -> r.X + r.W) |> Array.max, all |> Array.map (fun r -> r.Y + r.H) |> Array.max
+            // fitted into the canvas with a margin, never larger than drawn
+            let k = min 1.0f (min ((size.X - 80.0f) / (right - left)) ((size.Y - 80.0f) / (bottom - top)))
+            let at (p: Vec2) = Vec2.create ((p.X - left) * k + (size.X - (right - left) * k) * 0.5f) ((p.Y - top) * k + (size.Y - (bottom - top) * k) * 0.5f)
+            let named (i: int) = match List.tryItem i o.States with Some s -> s | None -> "", false, false, false
+            let states =
+                layout.Boxes |> Array.toList |> List.map (fun b ->
+                    let name, start, final, frozen = named b.Id
+                    let p = at (Vec2.create b.Rect.X b.Rect.Y)
+                    let w, h = b.Rect.W * k, b.Rect.H * k
+                    let frame = rectangle { bounds p.X p.Y w h; radius 10.0f; fill th.Surface; stroke (if start then th.Focus else th.Border) (if start then 3.0f else 1.0f) }
+                    let inner = if final then rectangle { bounds (p.X + 4.0f) (p.Y + 4.0f) (w - 8.0f) (h - 8.0f); radius 7.0f; stroke th.Border 1.0f } else Empty
+                    Group [ frame
+                            inner
+                            shift (p.X + 12.0f) (p.Y + h * 0.5f - 8.0f) (text ui (13.0f * max 0.8f k) (if frozen then th.TextMuted else th.Text) name) ])
+            // the events that take a state to another, as one label on the arrow (two links between two boxes are drawn once)
+            let label (a: int) (b: int) : string =
+                o.Edges |> List.filter (fun (f, t, _, _, _) -> Map.tryFind f index = Some a && Map.tryFind t index = Some b) |> List.map (fun (_, _, ev, _, _) -> ev) |> List.distinct |> String.concat " / "
+            let arrows =
+                layout.Routes |> Array.toList |> List.map (fun r ->
+                    let pts = r.Points |> Array.map at
+                    // the middle of the middle segment, whatever the number of points: the end of a two-point line is behind the box
+                    let i = (pts.Length - 1) / 2
+                    let mid = Vec2.scale 0.5f (Vec2.add pts.[i] pts.[min (i + 1) (pts.Length - 1)])
+                    // the event sits on the line, on a patch of the canvas' colour, so that neither the line nor a box runs through it
+                    let words = label r.From r.To
+                    let w = 6.4f * float32 words.Length + 10.0f
+                    Group [ arrow (Color.withAlpha 0.8f th.Focus) 2.0f pts
+                            (if words = "" then Empty else rectangle { bounds (mid.X - w * 0.5f) (mid.Y - 9.0f) w 18.0f; radius 4.0f; fill th.Background })
+                            shift (mid.X - w * 0.5f + 5.0f) (mid.Y - 7.0f) (text ui 11.0f th.TextMuted words) ])
+            Group(arrows @ states)
+
+    let private canvasScene (ui: Ui<Msg>) (m: Model) (extent: Vec2) : Scene =
+        match m.Tab, m.Outline with
+        | ProcessTab, Some o -> Group [ rectangle { bounds 0.0f 0.0f extent.X extent.Y; fill ui.Theme.Background }; processScene ui o extent ]
+        | _ -> flowScene ui m extent
 
     let private matches (q: string) (s: Spec) : bool =
         let q = q.Trim().ToLowerInvariant()
@@ -493,8 +546,10 @@ module View =
         let problems = Model.problems m
         let count = problems |> List.length
         let tabs =
-            [ { Id = "settings"; Title = "Settings"; Closable = false }
-              { Id = "problems"; Title = (if count = 0 then "Problems" else "Problems " + string count); Closable = false }
+            // with a fourth tab the strip is narrow: the words are shorter while a process is shown
+            let short = m.Outline.IsSome
+            [ { Id = "settings"; Title = (if short then "Flow" else "Settings"); Closable = false }
+              { Id = "problems"; Title = (let word = (if short then "Issues" else "Problems") in if count = 0 then word else word + " " + string count); Closable = false }
               { Id = "run"; Title = "Run"; Closable = false } ]
             @ (if m.Outline.IsSome then [ { Id = "process"; Title = "Process"; Closable = false } ] else []) : Tabs.Tab list
         let selected = match m.Tab with Settings -> "settings" | Problems -> "problems" | Run -> "run" | ProcessTab -> "process"

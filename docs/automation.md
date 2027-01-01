@@ -32,7 +32,7 @@ journal (`FSharp.Wasm.Persist.Journal`; the process side raises, a flow reacts).
   twice is one run (the minute is the epoch of the effect).
 - **A person who is no developer can use it** (AGENTS 15): words for faults, a step is a block with a name and one purpose, nothing to install.
 
-The editor has a tab for a process (`Msg.ShowProcess` with the outline of `Audit.outline`, plain values: states with start/end/frozen, steps with who may take them and what the button says, what is wrong in words), as a list; it is not drawn as a diagram yet.
+The editor has a tab for a process (`Msg.ShowProcess` with the outline of `Audit.outline`, plain values: states with start/end/frozen, steps with who may take them and what the button says, what is wrong in words), and drawn on the canvas in place of the flow while the tab is open: the states as boxes in layers (`Diagrams.Layered`: left to right on a wide window, top down on a phone), the steps as arrows with the event written on them, the start with a heavy frame, the ends with a double one, what is frozen dimmed.
 
 ## Where the process side and the flows meet
 

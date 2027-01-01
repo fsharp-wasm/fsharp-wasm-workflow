@@ -247,3 +247,21 @@ let portY (id: int) (output: bool) (index: int) : float = match page.Port(id, ou
 
 [<CompiledName("updateMs")>]
 let updateMs () : float = page.App.LastUpdateMs
+
+/// For the page's test: a process is handed to the editor as a host would hand one (its outline, as `Audit.outline` gives it): a budget that is drafted, approved or refused, and approved again when it was reopened.
+[<CompiledName("showProcess")>]
+let showProcess () : unit =
+    page.App.Dispatch(
+        ShowProcess
+            { Name = "Budget"
+              States = [ "Draft", true, false, false; "Submitted", false, false, false; "Approved", false, true, false; "Refused", false, true, false; "Archived", false, true, true ]
+              Edges =
+                [ "Draft", "Submitted", "submit", "owner", "Submit"
+                  "Submitted", "Approved", "approve", "finance", "Approve"
+                  "Submitted", "Refused", "refuse", "finance", "Refuse"
+                  "Refused", "Draft", "reopen", "owner", "Reopen"
+                  "Approved", "Archived", "archive", "finance", "Archive" ]
+              Problems = [] })
+
+[<CompiledName("processTab")>]
+let processTab () : int = match page.App.Model.Tab with ProcessTab -> 1 | _ -> 0

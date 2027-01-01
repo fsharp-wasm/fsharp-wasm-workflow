@@ -206,6 +206,23 @@ try {
   await snap('phone-service');
   check('and the Service section: its field and its button are 44 px high or more', (await high(ADDRESS, 0)) >= 43.5 && (await high(LOAD, 0)) >= 43.5, `${await high(ADDRESS, 0)} ${await high(LOAD, 0)}`);
 
+  // ── a process: handed over by a host, drawn in place of the canvas while its tab is open ────────────────────────────────────────────────
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await open();
+  await ex('showProcess');
+  await page.waitForTimeout(400);
+  check('a process that a host hands over opens its tab', (await ex('processTab')) === 1);
+  await snap('process-wide');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await open();
+  await ex('showProcess');
+  await page.waitForTimeout(400);
+  await snap('process-phone');
+  await click(TOOL, 1);
+  await page.waitForTimeout(300);
+  await snap('process-phone-diagram');
+  await page.setViewportSize({ width: 1400, height: 900 });
+
   // ── the service: the page asks for the runs of a flow with the token that is its own ──────────────────────────────────────────────────────
   await page.setViewportSize({ width: 1400, height: 900 });
   await open();
