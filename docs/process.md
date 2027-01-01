@@ -1,6 +1,6 @@
 # Process: business logic as data
 
-`FSharp.Wasm.Workflow.Process` (`src/Workflow.Process`). Dated 2026-12-31; the numbers below were measured that day (105 of 105 checks, .NET and as WebAssembly GC). Issue: fsharp-wasm-workflow#12.
+`FSharp.Wasm.Workflow.Process` (`src/Workflow.Process`). Dated 2026-12-31; the numbers below were measured that day (113 of 113 checks, .NET and as WebAssembly GC). Issue: fsharp-wasm-workflow#12.
 
 Three applications wrote a state machine for the same thing (the order status of the shop, the budget cycle of the forecast, the boards of Teach). A process is that, once: **states, events and transitions as data**, so that a
 page, the editor and the check read the same value.
@@ -9,7 +9,7 @@ page, the editor and the check read the same value.
 
 | | |
 | --- | --- |
-| `Process<'s,'e,'r,'x>` | `States`, `Events`, `Start`, `Final`, `Frozen` (the host refuses changes of the data there), `Transitions`, `Timers`, `Undo`, and the names (`StateName`, `EventName`, `RoleName`, `EffectName`) that the words and the journal use |
+| `Process<'s,'e,'r,'x>` | `States`, `Events`, `Start`, `Final`, `Frozen` (the host refuses changes of the data there), `Transitions`, `Timers`, `Reasons` (the sentence a refusal says when the process has a better one), `Undo`, and the names (`StateName`, `EventName`, `RoleName`, `EffectName`) that the words and the journal use |
 | `Transition` | `From`, `On`, `To`, `Who`, `Effects` (data the host carries out), `Says` (the button) |
 | `Who` | `Anyone`, `Roles [..]` (the roles of the application's `FSharp.Wasm.Accounts.Policy`: any `'r`), `Condition(words, actor -> bool)` ("someone other than the author") |
 | `Process.step p state event actor` | `Ok (state, effects)` or a `Refusal { Kind; Words }`: `Ended`, `NoWay`, `NotYou`; the words say who may |
@@ -33,10 +33,23 @@ page, the editor and the check read the same value.
 
 Cases are named by text (an order number); their facts sit under the key `Case.key process case` (FNV-1a), and every read filters on the names, so a collision of two keys does not mix cases.
 
+A process step is recorded as a fact on the journal; a flow's Event trigger sees it as the occurrence ("<process>.<event>", {case, from, to, by, at, key}), and the fact's key is the idempotence key of the run it starts.
+(The payload also carries `note`, the free text of the fact.  The host maps `Reaction.occurrence` to the engine's `Occurrence`; `Workflow` does not reference this library.)
+
 ## What it is not
 
 No server, no clock, no storage: the host carries out effects, gives the time, and keeps the journal.  Data of a case (an amount, an address) is not in the process: an event is a name, and a condition sees the actor, not the data;
 the host refuses on data before it asks the process, or encodes the case of the data as a state.  Effects are not rolled back by `undo`.
+
+## The consumers (2027-01-01)
+
+| consumer | what was found | state |
+| --- | --- | --- |
+| budget cycle of the forecast (accounting `Cycle.fs`, b4eb339) | draft / in review / approved; `Return` from two stages with different roles; "locked" is not a state but `Stage <> Draft` (`Frozen`); journal entry `{Move; At; Scenario}` (`Note`) | characterised (all 9 stage and move combinations, both ways); the Logistic session migrates |
+| order status of the shop (`Commerce.Domain.Orders`) | 6 statuses, 5 commands with data, the stock moves of `Checkout.apply` are the effects; the wording of refusals is tested, hence `Reasons` | characterised against the function as it was (every status and command, same result and same words); the move waits for the package on nuget.org, because the shop pins by `FwVersion` |
+| boards of Teach | **not a state machine**: a card moves to any column (`CardMoved` sets the choice field), the only rule is write access to the sheet (`writable`), and the one effect is that an admission moved to "Enrolled" makes a learner and a guardian record | nothing to merge; a process would add rules that are not there.  Decision for the Teach owner: keep the boards as they are, or declare the allowed moves (and who may) as a `Process` per sheet |
+
+A fourth machine found with the stack map (2027-01-01): the ISA-18.2 alarm state machine of `FSharp.Wasm.Telemetry` (fsharp-wasm-scada) is a state machine of the same kind; not inventoried yet (its owner decides whether it moves onto a `Process`).
 
 ## State
 

@@ -29,6 +29,7 @@ let budget : Process<St, Ev, Role, Fx> =
           t InReview Reject Draft (Roles [ Approver ]) [ Notify "author" ] "Send back"
           t Approved Lock Locked (Roles [ Admin ]) [] "Lock the year"
           t Approved Expire Draft Anyone [] "Reopen" ]
+      Reasons = []
       Timers = [ { In = InReview; After = 7L * 86_400_000L; Raise = Reject } ]
       Undo = Roles [ Admin ]
       StateName = fun s -> names |> List.find (fun (x, _) -> x = s) |> snd
@@ -197,6 +198,7 @@ let private cycle : Process<Stage, Move, Rl, unit> =
           tr SReview MApprove SApproved (Roles [ ApproverRole ])
           tr SReview MReturn SDraft Anyone
           tr SApproved MReturn SDraft (Roles [ ApproverRole ]) ]
+      Reasons = []
       Timers = []
       Undo = Roles []
       StateName = fun s -> match s with SDraft -> "draft" | SReview -> "in review" | SApproved -> "approved"
@@ -223,4 +225,66 @@ let budgetCycle : Test =
             Expect.equal (Result.isOk (Process.step cycle SReview MApprove (Actor.person "ann" [ User; ApproverRole ]))) true "as today"
     ]
 
-let suites : Test list = [ step; journal; timers; reacting; audit; budgetCycle ]
+// Characterisation of the order status of the shop (fsharp-wasm-ecommerce, src/Commerce.Domain/Orders.fs, `Order.next`, develop 2027-01-01): the oracle below is that function as it was,
+// compared with the process over every status and command: the same status after, the same words when refused.  Commands carry data (a payment reference); the process takes the name.
+type OStatus = Placed | Paid | Fulfilled | Delivered | Cancelled | Refunded
+type OCmd = Pay | Fulfil | Deliver | Cancel | Refund
+type OFx = Reserve | Release | Commit
+
+let private oname s = match s with Placed -> "placed" | Paid -> "paid" | Fulfilled -> "fulfilled" | Delivered -> "delivered" | Cancelled -> "cancelled" | Refunded -> "refunded"
+
+let private oracle (status: OStatus) (command: OCmd) : Result<OStatus, string> =
+    match status, command with
+    | Placed, Pay -> Ok Paid
+    | Placed, Cancel -> Ok Cancelled
+    | Paid, Fulfil -> Ok Fulfilled
+    | Paid, Refund -> Ok Refunded
+    | Fulfilled, Deliver -> Ok Delivered
+    | Fulfilled, Refund -> Ok Refunded
+    | Delivered, Refund -> Ok Refunded
+    | (Cancelled | Refunded), _ -> Error("the order is " + oname status + ": nothing moves it again")
+    | Paid, Cancel -> Error "a paid order is refunded, not cancelled"
+    | s, _ -> Error("that cannot be done to an order that is " + oname s)
+
+let private order : Process<OStatus, OCmd, Rl, OFx> =
+    let tr from on to' fx : Transition<OStatus, OCmd, Rl, OFx> = { From = from; On = on; To = to'; Who = Anyone; Effects = fx; Says = "" }
+    let names = [ Pay, "pay"; Fulfil, "fulfil"; Deliver, "deliver"; Cancel, "cancel"; Refund, "refund" ]
+    let all = [ Placed; Paid; Fulfilled; Delivered; Cancelled; Refunded ]
+    { Name = "order"
+      States = all
+      Events = [ Pay; Fulfil; Deliver; Cancel; Refund ]
+      Start = Placed
+      Final = [ Cancelled; Refunded ]
+      Frozen = []
+      Transitions =
+        // the stock: a cancellation and a refund before sending give the reserved units back, sending takes them off the shelf; a refund after sending is a return and leaves the stock alone
+        [ tr Placed Pay Paid []; tr Placed Cancel Cancelled [ Release ]; tr Paid Fulfil Fulfilled [ Commit ]; tr Paid Refund Refunded [ Release ]
+          tr Fulfilled Deliver Delivered []; tr Fulfilled Refund Refunded []; tr Delivered Refund Refunded [] ]
+      Reasons =
+        [ Cancelled, None, "the order is cancelled: nothing moves it again"; Refunded, None, "the order is refunded: nothing moves it again"
+          Paid, Some Cancel, "a paid order is refunded, not cancelled" ]
+        @ (all |> List.filter (fun s -> s <> Cancelled && s <> Refunded && s <> Paid) |> List.collect (fun s -> names |> List.map (fun (c, _) -> (s, Some c, "that cannot be done to an order that is " + oname s))))
+        @ (names |> List.filter (fun (c, _) -> c <> Cancel) |> List.map (fun (c, _) -> (Paid, Some c, "that cannot be done to an order that is paid")))
+      Timers = []
+      Undo = Roles []
+      StateName = oname
+      EventName = fun c -> names |> List.find (fun (x, _) -> x = c) |> snd
+      RoleName = fun _ -> "anyone"
+      EffectName = fun fx -> match fx with Reserve -> "reserve" | Release -> "release" | Commit -> "commit" }
+
+let orders : Test =
+    testList "process: the order status of the shop, characterised" [
+        testCase "every status and command gives the status and the words Orders.fs gives" <| fun () ->
+            for s in order.States do
+                for c in order.Events do
+                    let got = match Process.step order s c (Actor.person "u" []) with Ok (t, _) -> Ok t | Error r -> Error r.Words
+                    Expect.equal got (oracle s c) (oname s + " " + order.EventName c)
+        testCase "the effects are the stock moves of Checkout.apply" <| fun () ->
+            let fx s c = match Process.step order s c Actor.system with Ok (_, f) -> f | Error _ -> []
+            Expect.equal (fx Placed Cancel, fx Paid Refund, fx Fulfilled Refund, fx Paid Fulfil) ([ Release ], [ Release ], [], [ Commit ]) "stock"
+        testCase "the audit finds nothing, and the buttons are next'" <| fun () ->
+            Expect.equal (Audit.check order) [] "clean"
+            Expect.equal (Process.next order Paid Actor.system |> List.map (fun b -> b.To)) [ Fulfilled; Refunded ] "Paid goes to fulfilled or refunded"
+    ]
+
+let suites : Test list = [ step; journal; timers; reacting; audit; budgetCycle; orders ]
