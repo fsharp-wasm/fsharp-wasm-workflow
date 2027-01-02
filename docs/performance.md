@@ -1,0 +1,45 @@
+# Performance of the engine
+
+2027-01-02.  What it costs to run a flow, measured, and where the cost is.  The engine is pure (a fold over the steps in the order of the plan), so what is measured is the cost of the fold and of the steps' JSON.
+
+## How to measure
+
+```bash
+dotnet run -c Release --project tests/Workflow.Bench -- <items> <steps> [flat]     # .NET
+bash build/compile.sh tests/Workflow.Bench.Wasm dist/bench                          # WebAssembly GC
+FSHARP_WASM_DIR=<fsharp-wasm> node --expose-gc tests/bench/run.mjs dist/bench/Exports.wasm <items> <steps> [flat]
+```
+
+The flow is a chain of `steps` steps that each set a field of the item (`json`, `set`).  *growing*: every step sets a field of its own, so the item has as many fields as steps; *flat*: they set the same field, the item stays
+small and what is measured is the engine.  One run per item.  The machine is a cloud container; the numbers are for comparing, not for a promise.
+
+## Numbers (2027-01-02, .NET 10.0.16, Node 22.24, compiler 0.2.10-preview)
+
+After the fix below.  Time for all items; per step in parentheses.
+
+| flow | .NET | WebAssembly GC (Node) |
+|---|---|---|
+| 1000 items x 100 steps, growing item | 1127 ms (11.3 us), 2.3 GB allocated over the run | 1223 ms (12.2 us), heap +18 MB, rss 86 MB |
+| 1000 items x 100 steps, flat item | 477 ms (4.8 us), 570 MB allocated | 316 ms (3.2 us), heap +6 MB, rss 69 MB |
+| 100 items x 1000 steps, flat item | 1430 ms (14.3 us) | 1309 ms (13.1 us), heap +9 MB |
+| 20 items x 5000 steps, flat item | 7121 ms (71 us) | 8515 ms (85 us) |
+
+Before the fix the same flows cost: 1000 x 100 growing 2292 ms, 1000 x 100 flat 1588 ms (.NET) / 1148 ms (Wasm), **100 x 1000 flat 107 713 ms (1077 us a step)**, Wasm the same: the cost of a step grew with the square of the number of steps.
+
+## Where the cost was
+
+`Plan.order` (the order the steps run in, computed for every run) took the steps apart round by round: for a chain, as many rounds as steps, and every round looked at every wire of what was left: the cube of the steps.  It is now a count of
+the wires that still wait at each step (Kahn): linear in steps and wires.  A flow of a thousand steps is planned in a few milliseconds (a test plans a chain of 3000).
+
+## Where the cost is now
+
+- Up to some hundreds of steps, **the JSON of the item**: a step parses the item and writes it (growing item: 2 KB at 100 steps).  The steps are the library's `FSharp.Wasm.Data` JSON.
+- Beyond a thousand steps, what is still quadratic in the engine: `Graph.node` and `Graph.incoming` are lists, `Run.Out` is appended to and searched, for each step.  At 5000 steps that is 71-85 us a step; a flow of that size is not a
+  flow a person draws.
+
+## The service (Node, the host of fsharp-wasm-edge, `WorkflowServer.wasm`)
+
+1000 webhook requests on a flow of 10 steps: the first ten cost 1.7 ms each, the last ten 17 ms.  200 requests on a flow of 100 steps: 11 ms, then 147 ms.  **The cost of a request grows with the history**: the service reads the whole
+history from the store at every request (`Codec.load`) and every run keeps the output of every step (about 50 KB a run for 100 steps: 10 MB after 200 runs).  This is linear in the runs kept, so quadratic over a lifetime.
+Not fixed yet.  What would fix it: read only the last runs a request needs (a request needs the run it resumes, and the list asks for one flow), keep the payloads of old runs out of the record (or only the last of each step),
+and drop runs after a time.  Until then a service that has run for long needs its history pruned.

@@ -19,7 +19,9 @@ All notable changes to this project are documented here.  Cut into a section per
 - Characterisation of three state machines: the forecast's budget cycle, the shop's order status, and a finding on the boards of Teach (not a state machine).
 - 2027-01-01: the guard of the service (`Guard`, on `FSharp.Wasm.Auth`): every route but `/healthz` needs a token of the service's own with the role of the route (`flows.read`, `flows.write`, `flows.run`, `hooks.call`) or `admin`; 401 for a token that is missing, expired or signed with another key, 403 for a role that does not fit; no key, no service.
 - 2027-01-02: docs/flows.md: how to build a flow, with three example flows that the suite runs (order to CRM to mail, a report after a wait, invoices by status with an error branch) and a test that the document shows their files as written.
+- 2027-01-02: `tests/Workflow.Bench` and docs/performance.md: a flow of many steps over many items, measured under .NET and WebAssembly GC.
 ### Changed
+- 2027-01-02: `Plan.order` is linear in steps and wires (it took the cube of the steps: 100 items x 1000 steps went from 107 s to 1.4 s).
 - 2027-01-01: the flow file format moved from the editor to the library (`FlowFile`); `Persist` of the editor is an alias. The step `http` takes an optional `trigger` input.
 ### Known gaps
 - Every route but the health check of the service asks for a token (roles, `Guard`); a credential is the key `secret/<name>` of the host's store until fsharp-wasm-core#57. `loop` over the steps and sub-flows are not built, and no host has adapters for mail, message and query yet.

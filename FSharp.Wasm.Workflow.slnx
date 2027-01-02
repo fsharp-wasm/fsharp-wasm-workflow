@@ -8,4 +8,6 @@
   <Project Path="src/Workflow.Editor/Workflow.Editor.fsproj" />
   <Project Path="src/Workflow.Browser/Workflow.Browser.fsproj" />
   <Project Path="tests/Workflow.Tests/Workflow.Tests.fsproj" />
+  <Project Path="tests/Workflow.Bench/Workflow.Bench.fsproj" />
+  <Project Path="tests/Workflow.Bench.Wasm/Workflow.Bench.Wasm.fsproj" />
 </Solution>

@@ -104,6 +104,14 @@ let check =
 
 let plan =
     testList "Plan" [
+        testCase "a long chain is planned in its order, and a long chain that closes is a loop (the plan is linear in the steps, not their cube)" <| fun () ->
+            let count = 3000
+            let nodes = [ for i in 1 .. count -> { Id = i; Kind = "transform"; Title = ""; X = 0.0f; Y = 0.0f; Params = [] } ]
+            let edges = [ for i in 1 .. count - 1 -> { Id = 10000 + i; From = i; FromPort = "out"; To = i + 1; ToPort = "in" } ]
+            Expect.equal (Plan.order { Nodes = nodes; Edges = edges }) (Some [ 1 .. count ]) "the order of the chain"
+            let closed = { Nodes = nodes; Edges = edges @ [ { Id = 99999; From = count; FromPort = "out"; To = 1; ToPort = "in" } ] }
+            Expect.equal (Plan.order closed) None "a chain that comes back to its start has no order"
+            Expect.equal (Plan.order { Nodes = nodes |> List.rev; Edges = edges }) (Some [ 1 .. count ]) "whatever the order of the document: each after what feeds it"
         testCase "a step comes after the steps that feed it" <| fun () ->
             let g = Graph.ofItems invoicing
             Expect.equal (Plan.order g) (Some [ 1; 2; 3; 4; 5 ]) "the chain"
