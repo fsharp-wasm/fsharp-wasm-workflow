@@ -18,6 +18,7 @@ All notable changes to this project are documented here.  Cut into a section per
 - `build/pack.sh`, `Directory.Build.props` and `release.yml` (a run without a version is a dry run).
 - Characterisation of three state machines: the forecast's budget cycle, the shop's order status, and a finding on the boards of Teach (not a state machine).
 - 2027-01-01: the guard of the service (`Guard`, on `FSharp.Wasm.Auth`): every route but `/healthz` needs a token of the service's own with the role of the route (`flows.read`, `flows.write`, `flows.run`, `hooks.call`) or `admin`; 401 for a token that is missing, expired or signed with another key, 403 for a role that does not fit; no key, no service.
+- 2027-01-02: docs/flows.md: how to build a flow, with three example flows that the suite runs (order to CRM to mail, a report after a wait, invoices by status with an error branch) and a test that the document shows their files as written.
 ### Changed
 - 2027-01-01: the flow file format moved from the editor to the library (`FlowFile`); `Persist` of the editor is an alias. The step `http` takes an optional `trigger` input.
 ### Known gaps

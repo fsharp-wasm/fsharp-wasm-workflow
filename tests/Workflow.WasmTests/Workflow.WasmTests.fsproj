@@ -11,6 +11,8 @@
     <Compile Include="../Workflow.Tests/Tests.fs" />
     <Compile Include="../Workflow.Tests/EditorTests.fs" />
     <Compile Include="../Workflow.Tests/ConnectorTests.fs" />
+    <Compile Include="../Workflow.Tests/Examples.fs" />
+    <Compile Include="../Workflow.Tests/ExampleTests.fs" />
     <Compile Include="../Workflow.Tests/ProcessTests.fs" />
     <Compile Include="WasmTests.fs" />
   </ItemGroup>
