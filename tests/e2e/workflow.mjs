@@ -201,10 +201,10 @@ try {
   check('and the buttons of the Run tab', (await high(RUN_PANEL, 0)) >= 43.5 && (await high(RUN_PANEL, 3)) >= 43.5, `${await high(RUN_PANEL, 0)} ${await high(RUN_PANEL, 3)}`);
   // the Service section is below the scenarios: the inspector scrolls to it
   await page.mouse.move(200, 500);
-  await page.mouse.wheel(0, 900);
+  await page.mouse.wheel(0, 1600);
   await page.waitForTimeout(400);
   await snap('phone-service');
-  check('and the Service section: its field and its button are 44 px high or more', (await high(ADDRESS, 0)) >= 43.5 && (await high(LOAD, 0)) >= 43.5, `${await high(ADDRESS, 0)} ${await high(LOAD, 0)}`);
+  check('and the Service section: its fields (the token field too) and its button are 44 px high or more', (await high(ADDRESS, 0)) >= 43.5 && (await high(TOKEN_FIELD, 0)) >= 43.5 && (await high(LOAD, 0)) >= 43.5, `${await high(ADDRESS, 0)} ${await high(TOKEN_FIELD, 0)} ${await high(LOAD, 0)}`);
 
   // ── a process: handed over by a host, drawn in place of the canvas while its tab is open ────────────────────────────────────────────────
   await page.setViewportSize({ width: 1400, height: 900 });
