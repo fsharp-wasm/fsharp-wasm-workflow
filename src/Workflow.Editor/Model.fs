@@ -59,6 +59,8 @@ type Model =
       TokenShown: bool
       /// the runs that the service gave, each one as text (one run of `GET /api/runs`)
       RunList: string list
+      /// the processes that the service gave (outlines: names and words), to be shown in their tab
+      ProcessList: Workflow.Process.Outline list
       Toast: string option
       Fitted: bool }
 
@@ -75,10 +77,12 @@ type Env =
       /// asks the service at this address for the runs of the flow with this id; the answer comes later as `RunsLoaded`.  The token is the host's own and never passes through the model
       Runs: string -> int -> unit
       /// keeps the token of the service as it is typed (the host puts it into the header of its requests); the editor never passes it on
-      Token: string -> unit }
+      Token: string -> unit
+      /// asks the service at this address for the processes it has; the answer comes later as `ProcessesLoaded`
+      Processes: string -> unit }
 
 module Env =
-    let none : Env = { Remember = ignore; Recall = (fun () -> ""); Download = (fun _ _ -> ()); Copy = ignore; Runs = (fun _ _ -> ()); Token = ignore }
+    let none : Env = { Remember = ignore; Recall = (fun () -> ""); Download = (fun _ _ -> ()); Copy = ignore; Runs = (fun _ _ -> ()); Token = ignore; Processes = ignore }
 
 type Msg =
     | Gui of UiMsg
@@ -126,6 +130,9 @@ type Msg =
     | RevealToken
     /// what the service answered: the runs as text, or why not
     | RunsLoaded of Result<string list, string>
+    /// ask the service for its processes
+    | LoadProcesses
+    | ProcessesLoaded of Result<Workflow.Process.Outline list, string>
     | StopRun
     | SaveFile
     | CopyFlow
@@ -210,6 +217,7 @@ module Model =
           Token = TextBuf.create ""
           TokenShown = false
           RunList = []
+          ProcessList = []
           Toast = None
           Fitted = false }
 
@@ -539,6 +547,10 @@ module Model =
              | Some flow when m.Service.Trim() <> "" -> env.Runs (m.Service.Trim()) flow; say "Asking the service for the runs..." m
              | _ -> say "Write the address of the service and the number of the flow." m)
         | RunsLoaded(Ok runs) -> { say (string runs.Length + (if runs.Length = 1 then " run" else " runs") + " from the service") m with RunList = runs }
+        | LoadProcesses ->
+            (if m.Service.Trim() <> "" then (env.Processes (m.Service.Trim()); say "Asking the service for its processes..." m) else say "Write the address of the service." m)
+        | ProcessesLoaded(Ok ps) -> { say (string ps.Length + (if ps.Length = 1 then " process" else " processes") + " from the service") m with ProcessList = ps }
+        | ProcessesLoaded(Error why) -> say ("The service did not give its processes: " + why) m
         | RunsLoaded(Error why) -> say ("The service did not give the runs: " + why) m
         | StopRun -> { m with Report = None }
         | SaveFile ->

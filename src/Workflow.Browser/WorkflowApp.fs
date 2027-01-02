@@ -46,13 +46,27 @@ let private askForRuns (address: string) (flow: int) : unit =
                 | Ok _ -> Error "that is not a list of runs"
                 | Error fault -> Error(string fault.Status + " " + fault.Message))))
 
+/// The processes that a service has, as outlines: the endpoint of the shared contract, like the runs.
+let private askForProcesses (address: string) : unit =
+    let token = Browser.Storage.Local.get tokenKey
+    let client = FSharp.Wasm.Api.Client.create Browser.Stores.http address
+    let client = if isNull token || token = "" then client else FSharp.Wasm.Api.Client.withHeader "authorization" ("Bearer " + token) client
+    FSharp.Wasm.Api.Client.call client Workflow.Server.Contract.processes () () (fun answer ->
+        back.Send(
+            ProcessesLoaded(
+                match answer with
+                | Ok(FSharp.Wasm.Data.JArr items) -> Ok(items |> List.choose Workflow.Server.Contract.Outline.ofJson)
+                | Ok _ -> Error "that is not a list of processes"
+                | Error fault -> Error(string fault.Status + " " + fault.Message))))
+
 let private env : Env =
     { Remember = fun json -> Browser.Storage.Local.set storageKey json
       Recall = fun () -> (let v = Browser.Storage.Local.get storageKey in if isNull v then "" else v)
       Download = fun name text -> Browser.Files.download name "application/json" text
       Copy = fun text -> Browser.Clipboard.writeText text ignore ignore
       Runs = askForRuns
-      Token = fun t -> Browser.Storage.Local.set tokenKey t }
+      Token = fun t -> Browser.Storage.Local.set tokenKey t
+      Processes = askForProcesses }
 
 /// All mutable state of the page, in one object (a module-level `let mutable` is a wasm global; this keeps it together).
 type Page() =
@@ -73,7 +87,7 @@ type Page() =
         host.Frame(nowMs, false, 0.0f, fun time size -> app.Build(time, size))
 
     /// The centre of the n-th element of a kind, as the scene is drawn now: where a test clicks.  The kinds: 0 a step of the flow, 1 an entry of the palette, 2 a tool of the toolbar,
-    /// 3 the button that runs the flow in the toolbar, 4 a tab of the inspector, 5 a button of the Run tab (the three scenarios, then the run), 6 the button that deletes in the inspector, 7 the button that tests a step in the inspector, 8 the address field of the service, 9 its button that loads the runs, 10 the first run that it listed, 11 the token field.
+    /// 3 the button that runs the flow in the toolbar, 4 a tab of the inspector, 5 a button of the Run tab (the three scenarios, then the run), 6 the button that deletes in the inspector, 7 the button that tests a step in the inspector, 8 the address field of the service, 9 its button that loads the runs, 10 the first run that it listed, 11 the token field, 12 its button that loads the processes, 13 the first process it listed.
     member this.ProbeBounds(kind: int, n: int) : Rect option =
         let scene = app.Build(0.0f, this.Size)
         let nodes = SemanticTree.collect (Resolve.resolve text 10000.0f scene)
@@ -90,6 +104,8 @@ type Page() =
             | 9 -> s.Id = "service/load"
             | 10 -> s.Id = "service/run-0"
             | 11 -> s.Id = "service/token"
+            | 12 -> s.Id = "service/load-processes"
+            | 13 -> s.Id = "service/process-0"
             | _ -> s.Id = "inspector/delete"
         let found = nodes |> Array.filter (fun n -> wanted n.Info && n.Visible)
         if n < 0 || n >= found.Length then None else Some found.[n].Bounds

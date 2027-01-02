@@ -17,6 +17,10 @@ let private world : Workflow.Connectors.Host =
         Http = (fun _ -> Pending)
         Secret = (fun name -> store.Get("secret/" + name)) }
 
+/// The processes that this service hands to the editor (`GET /api/processes`), as outlines of the process library.  This module has none of its own: an application that has processes builds its module like this one and
+/// lists them here (`Audit.outline` of each).
+let private processes : Workflow.Process.Outline list = []
+
 /// One instance of this module is one worker of the lease.
 let private worker : int = 1
 
@@ -41,7 +45,7 @@ let private provider () : FSharp.Wasm.Auth.ITokenProvider =
     | _ -> Guard.unkeyed
 
 [<CompiledName("handle")>]
-let handle () : unit = FSharp.Wasm.Server.Host.serve (Guard.guarded (provider ()) (Api.serve world worker now store send))
+let handle () : unit = FSharp.Wasm.Server.Host.serve (Guard.guarded (provider ()) (Api.serveWith processes world worker now store send))
 
 /// The answer to a request that was sent (what the host calls with its number).
 [<CompiledName("resume")>]
@@ -53,7 +57,7 @@ let forget (id: int) : unit = FSharp.Wasm.Server.Host.forget id
 /// The schedules that came due run (what a platform's cron calls; `POST /api/tick` is the same through HTTP).  What they have to ask is sent by the host, and the runs go on in `resume`.
 [<CompiledName("tick")>]
 let tick () : unit =
-    Api.serve world worker now store send { Method = "POST"; Path = "/api/tick"; Query = []; Headers = []; Body = "" } FSharp.Wasm.Server.Host.respond
+    Api.serveWith processes world worker now store send { Method = "POST"; Path = "/api/tick"; Query = []; Headers = []; Body = "" } FSharp.Wasm.Server.Host.respond
 
 /// Nothing is kept in memory between requests; the host may call this before each request all the same.
 [<CompiledName("reset")>]

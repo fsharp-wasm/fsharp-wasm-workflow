@@ -19,3 +19,28 @@ module Contract =
 
     /// The clock moved by hand: the schedules that came due run, the timers that ran out go on.
     let tick : Endpoint<unit, unit, FSharp.Wasm.Data.Json> = Endpoint.post "tick" (Route.at "/api/tick") Codec.unit Codec.json
+
+    /// The processes that the application behind the service has, as outlines (`Audit.outline` of the process library: names and words only, a process holds functions and has no text form): the editor
+    /// draws them.  The service itself holds none; an application that has some hands them to `Api.routeWith`.
+    let processes : Endpoint<unit, unit, FSharp.Wasm.Data.Json> = Endpoint.get "listProcesses" (Route.at "/api/processes") Codec.json
+
+    /// An outline as JSON and back: what the service writes and the page reads.
+    module Outline =
+        open FSharp.Wasm.Data
+
+        let toJson (o: Workflow.Process.Outline) : Json =
+            JObj [ "name", JStr o.Name
+                   "states", JArr(o.States |> List.map (fun (n, start, final, frozen) -> JObj [ "name", JStr n; "start", JBool start; "final", JBool final; "frozen", JBool frozen ]))
+                   "edges", JArr(o.Edges |> List.map (fun (f, t, ev, who, says) -> JObj [ "from", JStr f; "to", JStr t; "event", JStr ev; "who", JStr who; "says", JStr says ]))
+                   "problems", JArr(o.Problems |> List.map JStr) ]
+
+        let private flag (name: string) (j: Json) : bool = match Json.field name j with Some(JBool b) -> b | _ -> false
+
+        let ofJson (j: Json) : Workflow.Process.Outline option =
+            match Json.field "name" j with
+            | Some(JStr name) ->
+                Some { Name = name
+                       States = Json.listOf "states" j |> List.map (fun s -> Json.stringOr "name" "" s, flag "start" s, flag "final" s, flag "frozen" s)
+                       Edges = Json.listOf "edges" j |> List.map (fun e -> Json.stringOr "from" "" e, Json.stringOr "to" "" e, Json.stringOr "event" "" e, Json.stringOr "who" "" e, Json.stringOr "says" "" e)
+                       Problems = Json.listOf "problems" j |> List.choose (fun p -> match p with JStr t -> Some t | _ -> None) }
+            | _ -> None

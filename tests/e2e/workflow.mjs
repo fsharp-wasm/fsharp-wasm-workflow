@@ -12,7 +12,7 @@ page.on('console', (m) => logs.push(m.text()));
 const shot = process.env.WORKFLOW_SHOTS ?? '';
 
 // what `probeX`/`probeY` count
-const STEP = 0, ENTRY = 1, TOOL = 2, RUN_BUTTON = 3, TAB = 4, RUN_PANEL = 5, DELETE = 6, TEST = 7, ADDRESS = 8, LOAD = 9, FIRST_RUN = 10, TOKEN_FIELD = 11;
+const STEP = 0, ENTRY = 1, TOOL = 2, RUN_BUTTON = 3, TAB = 4, RUN_PANEL = 5, DELETE = 6, TEST = 7, ADDRESS = 8, LOAD = 9, FIRST_RUN = 10, TOKEN_FIELD = 11, LOAD_PROCESSES = 12, FIRST_PROCESS = 13;
 // the tools of the toolbar of a wide window, in order
 const UNDO = 0, REDO = 1, REMOVE = 2, ARRANGE = 3, FIT = 4, ZOOM_OUT = 5, ZOOM_IN = 6, HAND = 7, NEW = 8, SAVE = 9;
 // the buttons of the Run tab: the three scenarios, then the run
@@ -249,6 +249,19 @@ try {
   await snap('service-loaded');
   check('the page asks the service for the runs of the flow by the shared contract, with the token in the header', seen.length === 1 && seen[0].url.includes('/api/runs?flow=1') && seen[0].authorization === `Bearer ${TOKEN}`, JSON.stringify(seen));
   check('the runs that came are listed, one button each', (await where(FIRST_RUN, 0)) !== null);
+  // the processes that the service has, asked by the same contract and the same token
+  const asking = [];
+  await page.route('**/api/processes**', async (route) => {
+    asking.push(route.request().headers()['authorization'] ?? null);
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ name: 'Budget', states: [{ name: 'Draft', start: true, final: false, frozen: false }, { name: 'Approved', start: false, final: true, frozen: false }], edges: [{ from: 'Draft', to: 'Approved', event: 'approve', who: 'finance', says: 'Approve' }], problems: [] }]) });
+  });
+  await click(LOAD_PROCESSES, 0);
+  await page.waitForTimeout(800);
+  check('the page asks the service for its processes with the same token, and lists them', asking.length === 1 && asking[0] === `Bearer ${TOKEN}` && (await where(FIRST_PROCESS, 0)) !== null, JSON.stringify(asking));
+  await click(FIRST_PROCESS, 0);
+  await page.waitForTimeout(300);
+  check('a process that the service gave opens its tab', (await ex('processTab')) === 1);
+  await snap('process-from-service');
   check('the token is in no line that the page logged, and in no error', !logs.concat(errors).some((l) => l.includes(TOKEN)), 'the token was logged');
   check('no error reached the page', errors.length === 0, errors.join(' | '));
   check('an update of the model is quick', (await ex('updateMs')) < 50, String(await ex('updateMs')));

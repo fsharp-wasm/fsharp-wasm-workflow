@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="../Workflow/Workflow.fsproj" />
     <ProjectReference Include="../Workflow.Connectors/Workflow.Connectors.fsproj" />
+    <ProjectReference Include="../Workflow.Process/Workflow.Process.fsproj" />
     <PackageReference Include="FSharp.Wasm.Api" />
   </ItemGroup>
 </Project>

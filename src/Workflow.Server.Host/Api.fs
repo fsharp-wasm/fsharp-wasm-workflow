@@ -31,7 +31,7 @@ module Api =
         | None -> int64 (Journal.count s.History)
 
     // what a handler of the contract knows beside its parameters: the host's ports, who this instance is, the clock, the store, and the state as it was read for this request
-    type private Context = { Host: Host; Worker: int; NowMs: int64; Store: Store; State: State }
+    type private Context = { Host: Host; Worker: int; NowMs: int64; Store: Store; State: State; Processes: Workflow.Process.Outline list }
 
     let private handlers : FSharp.Wasm.Api.Handler<Context> list =
         [ FSharp.Wasm.Api.Api.on Contract.flows (fun c () () ->
@@ -43,6 +43,7 @@ module Api =
                 match Service.publish id (name |> Option.defaultValue ("flow " + string id)) (Graph.ofItems items) c.State with
                 | Ok after -> Codec.save c.Store (Some c.State) after; Ok(JObj [ "published", JNum(float id) ])
                 | Error why -> Error(FSharp.Wasm.Api.Fault.create 400 why))
+          FSharp.Wasm.Api.Api.on Contract.processes (fun c () () -> Ok(JArr(c.Processes |> List.map Contract.Outline.toJson)))
           FSharp.Wasm.Api.Api.on Contract.runs (fun c flow () -> Ok(JArr(History.ofFlow flow c.State.History |> List.map runJson)))
           FSharp.Wasm.Api.Api.on Contract.tick (fun c () () ->
             match Service.tick c.Host c.Worker c.NowMs c.State with
@@ -50,7 +51,7 @@ module Api =
             | Error why -> Error(FSharp.Wasm.Api.Fault.create 503 why)) ]
 
     /// `worker` is this instance of the service (a lease is one worker's right to run the flows for a while); `nowMs` the host's clock.
-    let route (host: Host) (worker: int) (nowMs: int64) (store: Store) (req: Request) : Response =
+    let routeWith (processes: Workflow.Process.Outline list) (host: Host) (worker: int) (nowMs: int64) (store: Store) (req: Request) : Response =
         let s = Codec.load store nowMs
         match req.Method, Http.segments req.Path with
         | "GET", [ "healthz" ] -> Http.text 200 "ok"
@@ -64,9 +65,12 @@ module Api =
             // the contract's endpoints; the query arrives decoded from the host and the contract reads it percent-encoded
             let incoming : FSharp.Wasm.Api.Incoming =
                 { Method = req.Method; Path = req.Path; Query = req.Query |> List.map (fun (k, v) -> FSharp.Wasm.Api.Url.encode k, FSharp.Wasm.Api.Url.encode v); Body = req.Body }
-            match FSharp.Wasm.Api.Api.serve handlers { Host = host; Worker = worker; NowMs = nowMs; Store = store; State = s } incoming with
+            match FSharp.Wasm.Api.Api.serve handlers { Host = host; Worker = worker; NowMs = nowMs; Store = store; State = s; Processes = processes } incoming with
             | Some reply -> Http.respond reply.Status "application/json; charset=utf-8" (Text reply.Body)
             | None -> Http.notFound
+
+    /// The service without processes of its own.
+    let route (host: Host) (worker: int) (nowMs: int64) (store: Store) (req: Request) : Response = routeWith [] host worker nowMs store req
 
     /// How the host sends a request of the service's own and hands the answer back in a later turn (`Host.send` in a module of the edge; a script in the tests).
     type Outgoing =
@@ -110,7 +114,7 @@ module Api =
 
     /// `route` for a host that cannot wait: a webhook or a tick starts the runs, a step that has to ask the world is sent by `send` and the run goes on when the answer comes, and the request is answered when
     /// nothing waits any more.  `host.Http` must answer `Pending`.
-    let serve (host: Host) (worker: int) (nowMs: unit -> int64) (store: Store) (send: Sender) (req: Request) (reply: Response -> unit) : unit =
+    let serveWith (processes: Workflow.Process.Outline list) (host: Host) (worker: int) (nowMs: unit -> int64) (store: Store) (send: Sender) (req: Request) (reply: Response -> unit) : unit =
         let s = Codec.load store (nowMs ())
         let started (result: Result<State * Started list, string>) : unit =
             match result with
@@ -121,4 +125,7 @@ module Api =
         match req.Method, Http.segments req.Path with
         | "POST", [ "api"; "tick" ] -> started (Service.tick host worker (nowMs ()) s)
         | _, "hooks" :: _ -> started (Service.handle host worker (nowMs ()) (epochOf req s) (Request(req.Path, req.Body)) s)
-        | _ -> reply (route host worker (nowMs ()) store req)
+        | _ -> reply (routeWith processes host worker (nowMs ()) store req)
+
+    /// `serveWith` for a service without processes of its own.
+    let serve (host: Host) (worker: int) (nowMs: unit -> int64) (store: Store) (send: Sender) (req: Request) (reply: Response -> unit) : unit = serveWith [] host worker nowMs store send req reply

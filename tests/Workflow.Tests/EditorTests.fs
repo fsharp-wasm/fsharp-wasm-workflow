@@ -354,6 +354,18 @@ let dryRun =
             Expect.isTrue ((m |> send env [ Msg.RevealToken ]).TokenShown) "until it is shown"
             let runs = m |> send { env with Runs = fun address flow -> Expect.isFalse (address.Contains "s3cet") "not in the address" } [ Msg.SetService "https://x"; Msg.LoadRuns ]
             Expect.isFalse ((defaultArg runs.Toast "").Contains "s3cet") "not in what the editor tells the person"
+        testCase "the editor asks the service for its processes and lists them, and a process opens its tab" <| fun () ->
+            let asked = ResizeArray<string>()
+            let env = { Env.none with Processes = asked.Add }
+            let budget : Workflow.Process.Outline = { Name = "Budget"; States = [ "Draft", true, false, false ]; Edges = []; Problems = [] }
+            let m0 = open_ wide Model.example
+            Expect.equal (m0 |> send env [ Msg.LoadProcesses ]).Toast (Some "Write the address of the service.") "no address: no request"
+            let m1 = m0 |> send env [ Msg.SetService "https://flows.example"; Msg.LoadProcesses ]
+            Expect.equal (List.ofSeq asked) [ "https://flows.example" ] "the address"
+            let m2 = m1 |> send env [ Msg.ProcessesLoaded(Ok [ budget ]) ]
+            Expect.equal m2.ProcessList [ budget ] "what came"
+            Expect.equal (m2 |> send env [ Msg.ShowProcess budget ]).Tab ProcessTab "and a process is shown in its tab"
+            Expect.isTrue ((m1 |> send env [ Msg.ProcessesLoaded(Error "403 not allowed") ]).Toast.Value.Contains "403") "a refusal is said"
         testCase "a calm run posts the invoices: nothing is kept and nobody is told" <| fun () ->
             withRun Calm Model.example <| fun r ->
                 Expect.isTrue (r.Taken |> List.contains (4, "out")) "the ERP's normal way"

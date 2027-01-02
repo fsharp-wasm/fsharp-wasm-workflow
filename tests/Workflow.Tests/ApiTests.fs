@@ -39,6 +39,26 @@ let api =
             Expect.equal (call "GET" "/api/nothing" [] [] "").Status 404 "not found"
     ]
 
+let processes =
+    let memory () : Store =
+        let kv = ref (Map.empty: Map<string, string>)
+        { Get = (fun k -> Map.tryFind k kv.Value)
+          Put = (fun k v -> kv.Value <- Map.add k v kv.Value)
+          Delete = (fun k -> kv.Value <- Map.remove k kv.Value) }
+    let budget : Workflow.Process.Outline =
+        { Name = "Budget"; States = [ "Draft", true, false, false; "Approved", false, true, true ]; Edges = [ "Draft", "Approved", "approve", "finance", "Approve" ]; Problems = [ "nothing leaves Approved" ] }
+    testList "Processes over HTTP" [
+        testCase "the service lists the outlines it was given, and the page reads them back as they were" <| fun () ->
+            let store = memory ()
+            let get (ps: Workflow.Process.Outline list) = Api.routeWith ps Host.none 1 1000L store { Method = "GET"; Path = "/api/processes"; Query = []; Headers = []; Body = "" }
+            let text (r: Response) = match r.Body with Text t -> t | Bytes _ -> ""
+            Expect.equal (text (get [])) "[]" "a service that has none says so"
+            let answered = get [ budget ]
+            Expect.equal answered.Status 200 "200"
+            let back = match Json.parse (text answered) with Ok(JArr [ j ]) -> Contract.Outline.ofJson j | _ -> None
+            Expect.equal back (Some budget) "the outline comes back equal: states, steps, what is wrong"
+    ]
+
 let waiting =
     let memory () : Store =
         let kv = ref (Map.empty: Map<string, string>)
@@ -100,6 +120,8 @@ let guard =
             let as_ (roles: string) (m: string) (path: string) = answer provider (req m path (bearer (token roles 9000L)))
             Expect.equal (as_ "flows.read" "GET" "/api/flows") 200 "read may read"
             Expect.equal (as_ "flows.read" "GET" "/api/runs") 200 "and read runs"
+            Expect.equal (as_ "flows.read" "GET" "/api/processes") 200 "and the processes"
+            Expect.equal (as_ "hooks.call" "GET" "/api/processes") 403 "which the caller of hooks may not"
             Expect.equal (as_ "flows.read" "PUT" "/api/flows/1") 403 "but not publish"
             Expect.equal (as_ "flows.write" "PUT" "/api/flows/1") 200 "write may publish"
             Expect.equal (as_ "flows.write" "POST" "/hooks/x") 403 "but not call a webhook"
@@ -114,4 +136,4 @@ let guard =
             Expect.equal (answer Guard.unkeyed (req "GET" "/nothing" [])) 200 "a path the service does not have is the service's 404, not the gate's"
     ]
 
-let suites : Test list = [ api; waiting; guard ]
+let suites : Test list = [ api; processes; waiting; guard ]
