@@ -516,10 +516,17 @@ module View =
               field ui "Address" (TextField.viewNamed ui "service/address" "Address of the service" (fun t -> ui.Send(SetService t)) { Value = m.Service; Placeholder = "https://"; Width = Properties.Width })
               field ui "Flow number" (TextField.viewNamed ui "service/flow" "Number of the flow at the service" (fun t -> ui.Send(SetServiceFlow t)) { Value = m.ServiceFlow; Placeholder = "1"; Width = Properties.Width })
               field ui "Token" (TextField.viewSecret ui "service/token" "Token of the service" m.TokenShown m.Token.Text m.Token.Caret (m.Focus = Some "service/token") Properties.Width (fun () -> ui.Send(Gui(UiMsg.Focus "service/token"))) (fun () -> ui.Send RevealToken))
-              button ui "service/load" "Load runs" Button.Secondary width true LoadRuns, th.ControlHeight
-              button ui "service/load-processes" "Load processes" Button.Secondary width true LoadProcesses, th.ControlHeight ]
-            @ (m.ProcessList |> List.mapi (fun i o -> button ui ("service/process-" + string i) ("Process: " + o.Name) Button.Secondary width true (ShowProcess o), th.ControlHeight))
+              button ui "service/load" "Load runs" Button.Secondary width true LoadRuns, th.ControlHeight ]
             @ (m.RunList |> List.mapi (fun i text -> button ui ("service/run-" + string i) (runLabel text) Button.Secondary width true (ShowRun text), th.ControlHeight))
+            @ [ button ui "service/load-processes" "Load processes" Button.Secondary width true LoadProcesses, th.ControlHeight ]
+            @ (m.ProcessList |> List.mapi (fun i o -> button ui ("service/process-" + string i) ("Process: " + o.Name) Button.Secondary width true (ShowProcess o), th.ControlHeight))
+            @ [ Label.view ui Label.Caption "Credentials (names only)", 16.0f
+                paragraph ui 12.0f th.TextMuted width ("At the service: " + (if m.CredNames.IsEmpty then "none yet" else String.concat ", " m.CredNames))
+                field ui "Name" (TextField.viewNamed ui "service/cred-name" "Name of the credential" (fun t -> ui.Send(SetCredName t)) { Value = m.CredName; Placeholder = "crm"; Width = Properties.Width })
+                field ui "Value" (TextField.viewSecret ui "service/cred-value" "Value of the credential" m.CredShown m.CredValue.Text m.CredValue.Caret (m.Focus = Some "service/cred-value") Properties.Width (fun () -> ui.Send(Gui(UiMsg.Focus "service/cred-value"))) (fun () -> ui.Send RevealCredValue))
+                button ui "service/cred-save" "Save credential" Button.Secondary width true SaveCredential, th.ControlHeight
+                button ui "service/cred-remove" "Remove credential" Button.Secondary width true RemoveCredential, th.ControlHeight
+                button ui "service/cred-load" "Load names" Button.Secondary width true LoadCredentials, th.ControlHeight ]
         stack 12.0f ([ Label.view ui Label.Caption "Scenario", 16.0f ]
                      @ (Dry.scenarios |> List.map (fun s -> scenario s, th.ControlHeight))
                      @ [ button ui "run/start" "Dry run" Button.Primary width true StartRun, th.ControlHeight; note, noteH ]

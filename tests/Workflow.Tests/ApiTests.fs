@@ -59,6 +59,31 @@ let processes =
             Expect.equal back (Some budget) "the outline comes back equal: states, steps, what is wrong"
     ]
 
+let credentials =
+    testList "Credentials over HTTP" [
+        testCase "a credential is saved under a name, the names are listed, and the value is in no answer and no key but its own" <| fun () ->
+            let kv = ref (Map.empty: Map<string, string>)
+            let store : Store = { Get = (fun k -> Map.tryFind k kv.Value); Put = (fun k v -> kv.Value <- Map.add k v kv.Value); Delete = (fun k -> kv.Value <- Map.remove k kv.Value) }
+            let call m p body = Api.route Host.none 1 1000L store { Method = m; Path = p; Query = []; Headers = []; Body = body }
+            let text (r: Response) = match r.Body with Text t -> t | Bytes _ -> ""
+            let value = "V4LUE-9x-never-shown"
+            let saved = call "PUT" "/api/credentials/crm" ("{\"value\":\"" + value + "\"}")
+            Expect.equal saved.Status 200 "saved"
+            Expect.equal (text (call "GET" "/api/credentials" "")) "[\"crm\"]" "the names"
+            Expect.equal (kv.Value.TryFind "secret/crm") (Some value) "the step reads it where it always did (Host.Secret in the module)"
+            let answers = [ text saved; text (call "GET" "/api/credentials" ""); text (call "GET" "/api/flows" ""); text (call "GET" "/api/runs?flow=1" ""); text (call "GET" "/api/processes" "") ]
+            Expect.isFalse (answers |> List.exists (fun a -> a.Contains value)) "no answer of the service has the value"
+            Expect.isFalse (kv.Value |> Map.exists (fun k v -> k <> "secret/crm" && (k.Contains value || v.Contains value))) "and no other key of the store"
+            Expect.equal (call "PUT" "/api/credentials/a%2Fb" "{\"value\":\"x\"}").Status 400 "a name that could be a path is refused"
+            Expect.equal (call "PUT" "/api/credentials/crm" "{\"value\":\"\"}").Status 400 "and an empty value"
+            Expect.equal (call "PUT" "/api/credentials/mail" "{\"value\":\"m\"}").Status 200 "a second one"
+            Expect.equal (text (call "GET" "/api/credentials" "")) "[\"crm\",\"mail\"]" "in order"
+            Expect.equal (call "DELETE" "/api/credentials/crm" "").Status 200 "removed"
+            Expect.equal (kv.Value.TryFind "secret/crm") None "its value is gone"
+            Expect.equal (text (call "GET" "/api/credentials" "")) "[\"mail\"]" "and its name"
+            Expect.equal (call "DELETE" "/api/credentials/crm" "").Status 404 "what is not there is not found"
+    ]
+
 let waiting =
     let memory () : Store =
         let kv = ref (Map.empty: Map<string, string>)
@@ -122,6 +147,10 @@ let guard =
             Expect.equal (as_ "flows.read" "GET" "/api/runs") 200 "and read runs"
             Expect.equal (as_ "flows.read" "GET" "/api/processes") 200 "and the processes"
             Expect.equal (as_ "hooks.call" "GET" "/api/processes") 403 "which the caller of hooks may not"
+            Expect.equal (as_ "flows.read" "GET" "/api/credentials") 200 "and the names of the credentials"
+            Expect.equal (as_ "flows.write" "PUT" "/api/credentials/x") 403 "who may publish may not save a credential"
+            Expect.equal (as_ "credentials.manage" "PUT" "/api/credentials/x") 200 "that is a role of its own"
+            Expect.equal (as_ "credentials.manage" "DELETE" "/api/credentials/x") 200 "which removes too"
             Expect.equal (as_ "flows.read" "PUT" "/api/flows/1") 403 "but not publish"
             Expect.equal (as_ "flows.write" "PUT" "/api/flows/1") 200 "write may publish"
             Expect.equal (as_ "flows.write" "POST" "/hooks/x") 403 "but not call a webhook"
@@ -136,4 +165,4 @@ let guard =
             Expect.equal (answer Guard.unkeyed (req "GET" "/nothing" [])) 200 "a path the service does not have is the service's 404, not the gate's"
     ]
 
-let suites : Test list = [ api; processes; waiting; guard ]
+let suites : Test list = [ api; processes; credentials; waiting; guard ]

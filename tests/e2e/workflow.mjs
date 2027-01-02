@@ -12,7 +12,7 @@ page.on('console', (m) => logs.push(m.text()));
 const shot = process.env.WORKFLOW_SHOTS ?? '';
 
 // what `probeX`/`probeY` count
-const STEP = 0, ENTRY = 1, TOOL = 2, RUN_BUTTON = 3, TAB = 4, RUN_PANEL = 5, DELETE = 6, TEST = 7, ADDRESS = 8, LOAD = 9, FIRST_RUN = 10, TOKEN_FIELD = 11, LOAD_PROCESSES = 12, FIRST_PROCESS = 13;
+const STEP = 0, ENTRY = 1, TOOL = 2, RUN_BUTTON = 3, TAB = 4, RUN_PANEL = 5, DELETE = 6, TEST = 7, ADDRESS = 8, LOAD = 9, FIRST_RUN = 10, TOKEN_FIELD = 11, LOAD_PROCESSES = 12, FIRST_PROCESS = 13, CRED_NAME = 14, CRED_VALUE = 15, CRED_SAVE = 16;
 // the tools of the toolbar of a wide window, in order
 const UNDO = 0, REDO = 1, REMOVE = 2, ARRANGE = 3, FIT = 4, ZOOM_OUT = 5, ZOOM_IN = 6, HAND = 7, NEW = 8, SAVE = 9;
 // the buttons of the Run tab: the three scenarios, then the run
@@ -201,10 +201,18 @@ try {
   check('and the buttons of the Run tab', (await high(RUN_PANEL, 0)) >= 43.5 && (await high(RUN_PANEL, 3)) >= 43.5, `${await high(RUN_PANEL, 0)} ${await high(RUN_PANEL, 3)}`);
   // the Service section is below the scenarios: the inspector scrolls to it
   await page.mouse.move(200, 500);
-  await page.mouse.wheel(0, 1600);
+  await page.mouse.wheel(0, 900);
   await page.waitForTimeout(400);
   await snap('phone-service');
-  check('and the Service section: its fields (the token field too) and its button are 44 px high or more', (await high(ADDRESS, 0)) >= 43.5 && (await high(TOKEN_FIELD, 0)) >= 43.5 && (await high(LOAD, 0)) >= 43.5, `${await high(ADDRESS, 0)} ${await high(TOKEN_FIELD, 0)} ${await high(LOAD, 0)}`);
+  check('and the Service section: its field is 44 px high or more', (await high(ADDRESS, 0)) >= 43.5, `${await high(ADDRESS, 0)}`);
+  await page.mouse.wheel(0, 700);
+  await page.waitForTimeout(400);
+  await snap('phone-service-more');
+  check('and its token field and its buttons', (await high(TOKEN_FIELD, 0)) >= 43.5 && (await high(LOAD, 0)) >= 43.5 && (await high(LOAD_PROCESSES, 0)) >= 43.5, `${await high(TOKEN_FIELD, 0)} ${await high(LOAD, 0)} ${await high(LOAD_PROCESSES, 0)}`);
+  await page.mouse.wheel(0, 900);
+  await page.waitForTimeout(400);
+  await snap('phone-credentials');
+  check('and the credentials: the name, the value and the save button', (await high(CRED_NAME, 0)) >= 43.5 && (await high(CRED_VALUE, 0)) >= 43.5 && (await high(CRED_SAVE, 0)) >= 43.5, `${await high(CRED_NAME, 0)} ${await high(CRED_VALUE, 0)} ${await high(CRED_SAVE, 0)}`);
 
   // ── a process: handed over by a host, drawn in place of the canvas while its tab is open ────────────────────────────────────────────────
   await page.setViewportSize({ width: 1400, height: 900 });
@@ -246,6 +254,9 @@ try {
   await snap('service-typed');
   await click(LOAD, 0);
   await page.waitForTimeout(800);
+  await page.mouse.move(1260, 500);
+  await page.mouse.wheel(0, 500);
+  await page.waitForTimeout(300);
   await snap('service-loaded');
   check('the page asks the service for the runs of the flow by the shared contract, with the token in the header', seen.length === 1 && seen[0].url.includes('/api/runs?flow=1') && seen[0].authorization === `Bearer ${TOKEN}`, JSON.stringify(seen));
   check('the runs that came are listed, one button each', (await where(FIRST_RUN, 0)) !== null);
@@ -262,6 +273,31 @@ try {
   await page.waitForTimeout(300);
   check('a process that the service gave opens its tab', (await ex('processTab')) === 1);
   await snap('process-from-service');
+  // a credential: the name and the value are typed, the value goes in the body of one request and is in no answer, no log and no screenshot of dots
+  const VALUE = 'CRED-VALUE-ABCDEF-123456';
+  const puts = [];
+  await page.route('**/api/credentials**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'PUT') { puts.push({ url: req.url(), authorization: req.headers()['authorization'] ?? null, body: req.postData() }); await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ saved: 'crm' }) }); }
+    else await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(puts.length ? ['crm'] : []) });
+  });
+  await click(TAB, RUN);
+  await page.mouse.move(1260, 500);
+  await page.mouse.wheel(0, 1400);
+  await page.waitForTimeout(300);
+  await click(CRED_NAME, 0);
+  await page.waitForTimeout(300);
+  await page.keyboard.type('crm');
+  await click(CRED_VALUE, 0);
+  await page.waitForTimeout(300);
+  await page.keyboard.type(VALUE);
+  await page.waitForTimeout(300);
+  await snap('credential-typed');
+  await click(CRED_SAVE, 0);
+  await page.waitForTimeout(900);
+  check('the credential is saved by its name, with the value in the body of one request and the token in the header', puts.length === 1 && puts[0].url.endsWith('/api/credentials/crm') && puts[0].body === JSON.stringify({ value: VALUE }) && puts[0].authorization === `Bearer ${TOKEN}`, JSON.stringify(puts));
+  await snap('credential-saved');
+  check('the value is in no line that the page logged, and in no error', !logs.concat(errors).some((l) => l.includes(VALUE)), 'the value was logged');
   check('the token is in no line that the page logged, and in no error', !logs.concat(errors).some((l) => l.includes(TOKEN)), 'the token was logged');
   check('no error reached the page', errors.length === 0, errors.join(' | '));
   check('an update of the model is quick', (await ex('updateMs')) < 50, String(await ex('updateMs')));

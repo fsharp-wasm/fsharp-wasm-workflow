@@ -59,6 +59,32 @@ let private askForProcesses (address: string) : unit =
                 | Ok _ -> Error "that is not a list of processes"
                 | Error fault -> Error(string fault.Status + " " + fault.Message))))
 
+/// The client of the service with the page's own token in its header.
+let private clientAt (address: string) =
+    let token = Browser.Storage.Local.get tokenKey
+    let client = FSharp.Wasm.Api.Client.create Browser.Stores.http address
+    if isNull token || token = "" then client else FSharp.Wasm.Api.Client.withHeader "authorization" ("Bearer " + token) client
+
+let private faultText (fault: FSharp.Wasm.Api.Fault) : string = string fault.Status + " " + fault.Message
+
+/// The names of the credentials (never the values), and saving and removing one.  A value that is saved crosses to the service in the body of one request and is in no answer.
+let private askForCredentials (address: string) : unit =
+    FSharp.Wasm.Api.Client.call (clientAt address) Workflow.Server.Contract.credentials () () (fun answer ->
+        back.Send(
+            CredentialsLoaded(
+                match answer with
+                | Ok(FSharp.Wasm.Data.JArr names) -> Ok(names |> List.choose (fun n -> match n with FSharp.Wasm.Data.JStr t -> Some t | _ -> None))
+                | Ok _ -> Error "that is not a list of names"
+                | Error fault -> Error(faultText fault))))
+
+let private saveCredential (address: string) (name: string) (value: string) : unit =
+    FSharp.Wasm.Api.Client.call (clientAt address) Workflow.Server.Contract.saveCredential name (FSharp.Wasm.Data.JObj [ "value", FSharp.Wasm.Data.JStr value ]) (fun answer ->
+        back.Send(CredentialChanged(match answer with Ok _ -> Ok name | Error fault -> Error(faultText fault))))
+
+let private removeCredential (address: string) (name: string) : unit =
+    FSharp.Wasm.Api.Client.call (clientAt address) Workflow.Server.Contract.removeCredential name () (fun answer ->
+        back.Send(CredentialChanged(match answer with Ok _ -> Ok name | Error fault -> Error(faultText fault))))
+
 let private env : Env =
     { Remember = fun json -> Browser.Storage.Local.set storageKey json
       Recall = fun () -> (let v = Browser.Storage.Local.get storageKey in if isNull v then "" else v)
@@ -66,7 +92,10 @@ let private env : Env =
       Copy = fun text -> Browser.Clipboard.writeText text ignore ignore
       Runs = askForRuns
       Token = fun t -> Browser.Storage.Local.set tokenKey t
-      Processes = askForProcesses }
+      Processes = askForProcesses
+      Credentials = askForCredentials
+      SaveCredential = saveCredential
+      RemoveCredential = removeCredential }
 
 /// All mutable state of the page, in one object (a module-level `let mutable` is a wasm global; this keeps it together).
 type Page() =
@@ -87,7 +116,7 @@ type Page() =
         host.Frame(nowMs, false, 0.0f, fun time size -> app.Build(time, size))
 
     /// The centre of the n-th element of a kind, as the scene is drawn now: where a test clicks.  The kinds: 0 a step of the flow, 1 an entry of the palette, 2 a tool of the toolbar,
-    /// 3 the button that runs the flow in the toolbar, 4 a tab of the inspector, 5 a button of the Run tab (the three scenarios, then the run), 6 the button that deletes in the inspector, 7 the button that tests a step in the inspector, 8 the address field of the service, 9 its button that loads the runs, 10 the first run that it listed, 11 the token field, 12 its button that loads the processes, 13 the first process it listed.
+    /// 3 the button that runs the flow in the toolbar, 4 a tab of the inspector, 5 a button of the Run tab (the three scenarios, then the run), 6 the button that deletes in the inspector, 7 the button that tests a step in the inspector, 8 the address field of the service, 9 its button that loads the runs, 10 the first run that it listed, 11 the token field, 12 its button that loads the processes, 13 the first process it listed, 14 the field for the name of a credential, 15 its field for the value, 16 the button that saves it.
     member this.ProbeBounds(kind: int, n: int) : Rect option =
         let scene = app.Build(0.0f, this.Size)
         let nodes = SemanticTree.collect (Resolve.resolve text 10000.0f scene)
@@ -106,6 +135,9 @@ type Page() =
             | 11 -> s.Id = "service/token"
             | 12 -> s.Id = "service/load-processes"
             | 13 -> s.Id = "service/process-0"
+            | 14 -> s.Id = "service/cred-name"
+            | 15 -> s.Id = "service/cred-value"
+            | 16 -> s.Id = "service/cred-save"
             | _ -> s.Id = "inspector/delete"
         let found = nodes |> Array.filter (fun n -> wanted n.Info && n.Visible)
         if n < 0 || n >= found.Length then None else Some found.[n].Bounds

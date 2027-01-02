@@ -61,6 +61,11 @@ type Model =
       RunList: string list
       /// the processes that the service gave (outlines: names and words), to be shown in their tab
       ProcessList: Workflow.Process.Outline list
+      /// the credentials screen: the name being written, the value being typed (dots; cleared the moment it is saved) and the names that the service has.  A value is never read back from the service
+      CredName: string
+      CredValue: TextBuf
+      CredShown: bool
+      CredNames: string list
       Toast: string option
       Fitted: bool }
 
@@ -79,10 +84,16 @@ type Env =
       /// keeps the token of the service as it is typed (the host puts it into the header of its requests); the editor never passes it on
       Token: string -> unit
       /// asks the service at this address for the processes it has; the answer comes later as `ProcessesLoaded`
-      Processes: string -> unit }
+      Processes: string -> unit
+      /// asks the service for the NAMES of its credentials (`CredentialsLoaded`)
+      Credentials: string -> unit
+      /// saves a credential at the service: address, name, value.  The value goes to the host and is not kept by the editor
+      SaveCredential: string -> string -> string -> unit
+      /// removes a credential at the service: address, name
+      RemoveCredential: string -> string -> unit }
 
 module Env =
-    let none : Env = { Remember = ignore; Recall = (fun () -> ""); Download = (fun _ _ -> ()); Copy = ignore; Runs = (fun _ _ -> ()); Token = ignore; Processes = ignore }
+    let none : Env = { Remember = ignore; Recall = (fun () -> ""); Download = (fun _ _ -> ()); Copy = ignore; Runs = (fun _ _ -> ()); Token = ignore; Processes = ignore; Credentials = ignore; SaveCredential = (fun _ _ _ -> ()); RemoveCredential = (fun _ _ -> ()) }
 
 type Msg =
     | Gui of UiMsg
@@ -132,6 +143,14 @@ type Msg =
     | RunsLoaded of Result<string list, string>
     /// ask the service for its processes
     | LoadProcesses
+    | SetCredName of string
+    | RevealCredValue
+    | LoadCredentials
+    | CredentialsLoaded of Result<string list, string>
+    | SaveCredential
+    | RemoveCredential
+    /// a credential was saved or removed at the service (its name), or was not (why)
+    | CredentialChanged of Result<string, string>
     | ProcessesLoaded of Result<Workflow.Process.Outline list, string>
     | StopRun
     | SaveFile
@@ -218,6 +237,10 @@ module Model =
           TokenShown = false
           RunList = []
           ProcessList = []
+          CredName = ""
+          CredValue = TextBuf.create ""
+          CredShown = false
+          CredNames = []
           Toast = None
           Fitted = false }
 
@@ -441,6 +464,7 @@ module Model =
         | Some "palette/query" -> Some(m.Query, Query)
         | Some "service/address" -> Some(m.Service, SetService)
         | Some "service/flow" -> Some(m.ServiceFlow, SetServiceFlow)
+        | Some "service/cred-name" -> Some(m.CredName, SetCredName)
         | Some "inspector/title" -> single m |> Option.map (fun n -> n.Title, (fun t -> Rename(n.Id, t)))
         | Some f when f.StartsWith "param/" ->
             let key = f.Substring 6
@@ -480,6 +504,7 @@ module Model =
         | Up(p, _) -> release p m
         | Left -> { m with Connect = None; Panning = None; Gesture = NoGesture; Live = Gesture.none }
         | Wheel d -> wheel d m
+        | Typed t when m.Focus = Some "service/cred-value" -> { m with CredValue = TextBuf.typed t m.CredValue }
         | Typed t when m.Focus = Some "service/token" ->
             let buf = TextBuf.typed t m.Token
             env.Token buf.Text
@@ -487,6 +512,10 @@ module Model =
         | Typed t ->
             (match fieldOf m with
              | Some(value, set) -> step env m (set (TextEdit.typed t value))
+             | None -> m)
+        | Key k when m.Focus = Some "service/cred-value" && k <> "Escape" ->
+            (match TextBuf.key m.Shift k m.CredValue with
+             | Some buf -> { m with CredValue = buf }
              | None -> m)
         | Key k when m.Focus = Some "service/token" && k <> "Escape" ->
             (match TextBuf.key m.Shift k m.Token with
@@ -551,6 +580,23 @@ module Model =
             (if m.Service.Trim() <> "" then (env.Processes (m.Service.Trim()); say "Asking the service for its processes..." m) else say "Write the address of the service." m)
         | ProcessesLoaded(Ok ps) -> { say (string ps.Length + (if ps.Length = 1 then " process" else " processes") + " from the service") m with ProcessList = ps }
         | ProcessesLoaded(Error why) -> say ("The service did not give its processes: " + why) m
+        | SetCredName n -> { m with CredName = n }
+        | RevealCredValue -> { m with CredShown = not m.CredShown }
+        | LoadCredentials ->
+            (if m.Service.Trim() <> "" then (env.Credentials (m.Service.Trim()); say "Asking the service for the names of its credentials..." m) else say "Write the address of the service." m)
+        | CredentialsLoaded(Ok names) -> { say (string names.Length + (if names.Length = 1 then " credential" else " credentials") + " at the service") m with CredNames = names }
+        | CredentialsLoaded(Error why) -> say ("The service did not give the names: " + why) m
+        | SaveCredential ->
+            (if m.Service.Trim() = "" || m.CredName.Trim() = "" || m.CredValue.Text = "" then say "Write the address of the service, the name and the value." m
+             else
+                env.SaveCredential (m.Service.Trim()) (m.CredName.Trim()) m.CredValue.Text
+                // the value is gone from the editor the moment it is handed over
+                { say "Saving..." m with CredValue = TextBuf.create "" })
+        | RemoveCredential ->
+            (if m.Service.Trim() = "" || m.CredName.Trim() = "" then say "Write the address of the service and the name." m
+             else (env.RemoveCredential (m.Service.Trim()) (m.CredName.Trim()); say "Removing..." m))
+        | CredentialChanged(Ok name) -> (if m.Service.Trim() <> "" then env.Credentials (m.Service.Trim())); say ("Done: " + name) m
+        | CredentialChanged(Error why) -> say ("The service refused: " + why) m
         | RunsLoaded(Error why) -> say ("The service did not give the runs: " + why) m
         | StopRun -> { m with Report = None }
         | SaveFile ->

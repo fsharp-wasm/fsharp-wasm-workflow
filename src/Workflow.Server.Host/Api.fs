@@ -33,6 +33,17 @@ module Api =
     // what a handler of the contract knows beside its parameters: the host's ports, who this instance is, the clock, the store, and the state as it was read for this request
     type private Context = { Host: Host; Worker: int; NowMs: int64; Store: Store; State: State; Processes: Workflow.Process.Outline list }
 
+    // the names of the credentials, kept in one key beside the values (`secret/<name>`, which is what the steps read through `Host.Secret`); a store has no list of its keys
+    let private namesKey = "credentials"
+
+    let private namesOf (store: Store) : string list =
+        match store.Get namesKey with
+        | Some t when t <> "" -> t.Split(',') |> List.ofArray
+        | _ -> []
+
+    /// A name that cannot be another key, or a path: letters, digits, - _ . and at most 64 of them.
+    let private validName (n: string) : bool = n <> "" && n.Length <= 64 && n |> Seq.forall (fun c -> System.Char.IsLetterOrDigit c || c = '-' || c = '_' || c = '.')
+
     let private handlers : FSharp.Wasm.Api.Handler<Context> list =
         [ FSharp.Wasm.Api.Api.on Contract.flows (fun c () () ->
             Ok(JArr(c.State.Flows |> List.map (fun f -> JObj [ "id", JNum(float f.Id); "name", JStr f.Name; "steps", JNum(float f.Graph.Nodes.Length) ]))))
@@ -44,6 +55,21 @@ module Api =
                 | Ok after -> Codec.save c.Store (Some c.State) after; Ok(JObj [ "published", JNum(float id) ])
                 | Error why -> Error(FSharp.Wasm.Api.Fault.create 400 why))
           FSharp.Wasm.Api.Api.on Contract.processes (fun c () () -> Ok(JArr(c.Processes |> List.map Contract.Outline.toJson)))
+          FSharp.Wasm.Api.Api.on Contract.credentials (fun c () () -> Ok(JArr(namesOf c.Store |> List.map JStr)))
+          FSharp.Wasm.Api.Api.on Contract.saveCredential (fun c name body ->
+            match Json.field "value" body with
+            | Some(JStr value) when value <> "" && validName name ->
+                c.Store.Put("secret/" + name) value
+                c.Store.Put namesKey (String.concat "," (namesOf c.Store @ [ name ] |> List.distinct |> List.sort))
+                // the answer says the name and nothing of the value
+                Ok(JObj [ "saved", JStr name ])
+            | _ -> Error(FSharp.Wasm.Api.Fault.create 400 "a name of letters, digits, - _ . and a body { \"value\": \"...\" } that is not empty"))
+          FSharp.Wasm.Api.Api.on Contract.removeCredential (fun c name () ->
+            if List.contains name (namesOf c.Store) then
+                c.Store.Delete("secret/" + name)
+                c.Store.Put namesKey (String.concat "," (namesOf c.Store |> List.filter (fun n -> n <> name)))
+                Ok(JObj [ "removed", JStr name ])
+            else Error(FSharp.Wasm.Api.Fault.notFound))
           FSharp.Wasm.Api.Api.on Contract.runs (fun c flow () -> Ok(JArr(History.ofFlow flow c.State.History |> List.map runJson)))
           FSharp.Wasm.Api.Api.on Contract.tick (fun c () () ->
             match Service.tick c.Host c.Worker c.NowMs c.State with

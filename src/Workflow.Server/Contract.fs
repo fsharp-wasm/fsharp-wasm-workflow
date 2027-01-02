@@ -24,6 +24,15 @@ module Contract =
     /// draws them.  The service itself holds none; an application that has some hands them to `Api.routeWith`.
     let processes : Endpoint<unit, unit, FSharp.Wasm.Data.Json> = Endpoint.get "listProcesses" (Route.at "/api/processes") Codec.json
 
+    /// The NAMES of the credentials that the service has, never their values: `["crm","mail"]`.
+    let credentials : Endpoint<unit, unit, FSharp.Wasm.Data.Json> = Endpoint.get "listCredentials" (Route.at "/api/credentials") Codec.json
+
+    /// A credential saved under a name: the body is `{ "value": "..." }` and nothing in any answer of the service gives it back.  Saving under a name that exists replaces it.
+    let saveCredential : Endpoint<string, FSharp.Wasm.Data.Json, FSharp.Wasm.Data.Json> = Endpoint.put "saveCredential" (Route.one "/api/credentials/{name}" Param.text) Codec.json Codec.json
+
+    /// A credential removed.
+    let removeCredential : Endpoint<string, unit, FSharp.Wasm.Data.Json> = Endpoint.delete "removeCredential" (Route.one "/api/credentials/{name}" Param.text) Codec.json
+
     /// An outline as JSON and back: what the service writes and the page reads.
     module Outline =
         open FSharp.Wasm.Data
