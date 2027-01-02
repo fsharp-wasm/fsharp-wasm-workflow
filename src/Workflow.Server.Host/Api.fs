@@ -44,6 +44,14 @@ module Api =
     /// A name that cannot be another key, or a path: letters, digits, - _ . and at most 64 of them.
     let private validName (n: string) : bool = n <> "" && n.Length <= 64 && n |> Seq.forall (fun c -> System.Char.IsLetterOrDigit c || c = '-' || c = '_' || c = '.')
 
+    /// Keeps a credential: what is stored under `secret/<name>` (the value, or its sealed text) and the name in the list.
+    let private remember (store: Store) (name: string) (stored: string) : unit =
+        store.Put("secret/" + name) stored
+        store.Put namesKey (String.concat "," (namesOf store @ [ name ] |> List.distinct |> List.sort))
+
+    /// The name a credential is sealed under: the host binds the sealed text to it, so a value cannot be moved under another credential.
+    let sealedAs (name: string) : string = "credential/" + name
+
     let private handlers : FSharp.Wasm.Api.Handler<Context> list =
         [ FSharp.Wasm.Api.Api.on Contract.flows (fun c () () ->
             Ok(JArr(c.State.Flows |> List.map (fun f -> JObj [ "id", JNum(float f.Id); "name", JStr f.Name; "steps", JNum(float f.Graph.Nodes.Length) ]))))
@@ -59,8 +67,7 @@ module Api =
           FSharp.Wasm.Api.Api.on Contract.saveCredential (fun c name body ->
             match Json.field "value" body with
             | Some(JStr value) when value <> "" && validName name ->
-                c.Store.Put("secret/" + name) value
-                c.Store.Put namesKey (String.concat "," (namesOf c.Store @ [ name ] |> List.distinct |> List.sort))
+                remember c.Store name value
                 // the answer says the name and nothing of the value
                 Ok(JObj [ "saved", JStr name ])
             | _ -> Error(FSharp.Wasm.Api.Fault.create 400 "a name of letters, digits, - _ . and a body { \"value\": \"...\" } that is not empty"))
@@ -155,3 +162,16 @@ module Api =
 
     /// `serveWith` for a service without processes of its own.
     let serve (host: Host) (worker: int) (nowMs: unit -> int64) (store: Store) (send: Sender) (req: Request) (reply: Response -> unit) : unit = serveWith [] host worker nowMs store send req reply
+
+    /// `serveWith` for a host that seals: a credential is sealed by the host (`cipher.Seal`, answered in a later turn) before it is stored, so the store never holds the value; without a key on the host
+    /// it is refused (503), never kept plain.  What opens a credential is the sender of the host (`Secrets.withSecret` just before the request leaves).
+    let serveSealed (cipher: FSharp.Wasm.Secrets.Cipher) (processes: Workflow.Process.Outline list) (host: Host) (worker: int) (nowMs: unit -> int64) (store: Store) (send: Sender) (req: Request) (reply: Response -> unit) : unit =
+        match req.Method, Http.segments req.Path with
+        | "PUT", [ "api"; "credentials"; name ] ->
+            match Json.tryParse req.Body |> Option.bind (Json.field "value") with
+            | Some(JStr value) when value <> "" && validName name ->
+                cipher.Seal (sealedAs name) value (function
+                    | Ok sealedText -> remember store name sealedText; reply (Http.json 200 (JObj [ "saved", JStr name ]))
+                    | Error _ -> reply (Http.json 503 (JObj [ "error", JStr "this host has no key to seal a credential with" ])))
+            | _ -> reply (Http.json 400 (JObj [ "error", JStr "a name of letters, digits, - _ . and a body { \"value\": \"...\" } that is not empty" ]))
+        | _ -> serveWith processes host worker nowMs store send req reply

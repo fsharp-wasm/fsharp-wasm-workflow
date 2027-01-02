@@ -61,6 +61,31 @@ let processes =
 
 let credentials =
     testList "Credentials over HTTP" [
+        testCase "a host that seals: the store holds the sealed text only, a host without a key refuses, and what was sealed opens under its own name only" <| fun () ->
+            let kv = ref (Map.empty: Map<string, string>)
+            let store : Store = { Get = (fun k -> Map.tryFind k kv.Value); Put = (fun k v -> kv.Value <- Map.add k v kv.Value); Delete = (fun k -> kv.Value <- Map.remove k kv.Value) }
+            let rev (t: string) = System.String(Array.rev (t.ToCharArray()))
+            // a stand-in for the host's cipher: bound to the name, not secret
+            let cipher : FSharp.Wasm.Secrets.Cipher =
+                { Seal = (fun name plain answer -> answer (Ok("s1.k." + name + "." + rev plain)))
+                  Open = (fun name sealedText answer -> answer (if sealedText.StartsWith("s1.k." + name + ".") then Ok(rev (sealedText.Substring("s1.k.".Length + name.Length + 1))) else Error "the secret does not open")) }
+            let nobody : FSharp.Wasm.Secrets.Cipher = { Seal = (fun _ _ answer -> answer (Error "no key")); Open = (fun _ _ answer -> answer (Error "no key")) }
+            let put (c: FSharp.Wasm.Secrets.Cipher) (name: string) : Response =
+                let mutable answer = None
+                Api.serveSealed c [] Host.none 1 (fun () -> 1000L) store (fun _ _ -> ()) { Method = "PUT"; Path = "/api/credentials/" + name; Query = []; Headers = []; Body = "{\"value\":\"s3cret\"}" } (fun r -> answer <- Some r)
+                answer.Value
+            Expect.equal (put nobody "crm").Status 503 "a host without a key refuses"
+            Expect.equal (store.Get "secret/crm") None "and keeps nothing"
+            let saved = put cipher "crm"
+            Expect.equal saved.Status 200 "sealed and saved"
+            Expect.isFalse ((match saved.Body with Text t -> t | Bytes _ -> "").Contains "s3cret") "the answer has no value"
+            let stored = store.Get "secret/crm" |> Option.get
+            Expect.isFalse (stored.Contains "s3cret") "the store has the sealed text"
+            let mutable plain = None
+            FSharp.Wasm.Secrets.Secrets.withSecret cipher (Api.sealedAs "crm") (Some stored) id (fun r -> plain <- Some r)
+            Expect.equal plain (Some(Ok "s3cret")) "it opens under its name"
+            FSharp.Wasm.Secrets.Secrets.withSecret cipher (Api.sealedAs "other") (Some stored) id (fun r -> plain <- Some r)
+            Expect.equal plain (Some(Error "the secret does not open")) "and not under another"
         testCase "a credential is saved under a name, the names are listed, and the value is in no answer and no key but its own" <| fun () ->
             let kv = ref (Map.empty: Map<string, string>)
             let store : Store = { Get = (fun k -> Map.tryFind k kv.Value); Put = (fun k v -> kv.Value <- Map.add k v kv.Value); Delete = (fun k -> kv.Value <- Map.remove k kv.Value) }

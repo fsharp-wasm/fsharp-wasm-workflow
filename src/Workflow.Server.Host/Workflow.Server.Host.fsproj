@@ -19,5 +19,6 @@
     <PackageReference Include="FSharp.Wasm.Server.Host" />
     <PackageReference Include="FSharp.Wasm.Persist" />
     <PackageReference Include="FSharp.Wasm.Auth" />
+    <PackageReference Include="FSharp.Wasm.Secrets" />
   </ItemGroup>
 </Project>

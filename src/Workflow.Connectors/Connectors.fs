@@ -6,7 +6,7 @@ open Workflow
 
 /// A request the host is asked to make.
 /// `Secret` is what the credential named in the step is worth, handed to the host for this one call and nowhere else: it is in no payload, no event and no flow file.
-type HttpCall = { Method: string; Url: string; Body: string; Secret: string }
+type HttpCall = { Method: string; Url: string; Body: string; Secret: string; Credential: string }
 
 /// What came of it: an answer (whatever its status), or no answer at all (the host could not reach the service).
 type HttpAnswer =
@@ -120,7 +120,7 @@ module Connectors =
     let request (host: Host) (wanted: string) : HttpCall option =
         Json.tryParse wanted |> Option.filter (fun j -> Json.stringOr "service" "http" j = "http") |> Option.map (fun j ->
             let name = Json.stringOr "credential" "" j
-            { Method = Json.stringOr "method" "GET" j; Url = Json.stringOr "url" "" j; Body = Json.stringOr "body" "" j; Secret = (if name = "" then "" else host.Secret name |> Option.defaultValue "") })
+            { Method = Json.stringOr "method" "GET" j; Url = Json.stringOr "url" "" j; Body = Json.stringOr "body" "" j; Secret = (if name = "" then "" else host.Secret name |> Option.defaultValue ""); Credential = name })
 
     /// Which service a waiting step asked: "http" (a request the host sends), "timer" (a time the service keeps: the host is not asked).
     let serviceOf (call: string) : string = match Json.tryParse call with Some j -> Json.stringOr "service" "http" j | None -> "http"
@@ -143,7 +143,7 @@ module Connectors =
     let private http (host: Host) (n: Node) (body: string) : Outcome =
         let name = Graph.setting n "credential"
         let call (secret: string) : Outcome =
-            match host.Http { Method = Graph.setting n "method"; Url = Graph.setting n "url"; Body = body; Secret = secret } with
+            match host.Http { Method = Graph.setting n "method"; Url = Graph.setting n "url"; Body = body; Secret = secret; Credential = name } with
             | Pending -> Await(wanted n body)
             | answer -> outcomeOf answer
         if name = "" then call ""

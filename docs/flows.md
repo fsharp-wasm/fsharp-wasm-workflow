@@ -353,6 +353,6 @@ header `x-request-id` makes a delivery twice one run); every route but `/healthz
 ## Known limits (2027-01-02)
 
 - No loop over steps (the *List* step covers the common case), no sub-flow yet (it waits for the drawers of the shell: a sub-flow will be a flow by id).
-- Credentials are stored as plain text by the host until the platform has a sealing API (fsharp-wasm-core#57); the service must not be deployed with a real credential before that.
+- **Credentials are sealed by the host** (2027-01-02, fsharp-wasm-core#57): saved through `PUT /api/credentials/{name}` they are sealed with the host's key (`FW_SECRET_KEYS`, a platform secret the module never sees) and only the sealed text is stored; the service opens one for the single request that uses it. A host without a key refuses to save (503), and a value put in the store plain is not sent. What is not sealed yet: the **service's own token key** (`secret/jwt-key`): the gate's check is synchronous and opening is not; it needs the host's `verify` (core#57, next step). So a deployment still keeps that key in its store, and the gate of #13 for a first deployment stands until that is done. Not checked: a deployment with a real `FW_SECRET_KEYS`.
 - No adapters for mail, chat and query on the edge host yet: those steps are tried and kept there.  The dry run has made-up ones.
 - The Cloudflare clock (`scheduled` calling `tick`) is tested on workerd through Miniflare as far as the call reaching `tick` (2027-01-02; it found a fault that is fixed); that a due flow is started there is tested on Node only.
