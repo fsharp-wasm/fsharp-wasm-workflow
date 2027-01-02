@@ -28,7 +28,7 @@ module Api =
     let private epochOf (req: Request) (s: State) : int64 =
         match Http.header "x-request-id" req |> Option.bind Numbers.parseInt with
         | Some n -> int64 n
-        | None -> int64 (Journal.count s.History)
+        | None -> int64 (s.Base + Journal.count s.History)
 
     // what a handler of the contract knows beside its parameters: the host's ports, who this instance is, the clock, the store, and the state as it was read for this request
     type private Context = { Host: Host; Worker: int; NowMs: int64; Store: Store; State: State; Processes: Workflow.Process.Outline list }

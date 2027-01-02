@@ -9,6 +9,12 @@ open Workflow
 /// `runs` with `run/<n>` (the history, one key a run).  What a run kept of its events is not stored: the list of a run says how it went (`outcome`), what every step put out, and how long it waited.
 module Codec =
 
+    /// How many of the latest runs a request reads (and the runs still waiting for an answer, whatever their age): what a request costs does not grow with the history.  Older runs stay in the store, unread.
+    let keep = 100
+
+    /// The runs that wait for an answer, as `[run number, flow, epoch]`: one key, so that a request can find them without reading the runs.
+    let private openKey = "open"
+
     let private pair (id: int) (name: string) (g: Graph) : Json =
         JObj [ "name", JStr name; "flow", JStr(FlowFile.toJson ((g.Nodes |> List.map N) @ (g.Edges |> List.map E))) ]
 
@@ -57,11 +63,18 @@ module Codec =
                                                  "holder", (match s.Leases.Holder with Some(w, u) -> JObj [ "worker", JNum(float w); "until", JStr(string u) ] | None -> JNull) ]))
         store.Put "sink" (Json.stringify (JArr(s.Sink.Applied |> List.map appliedJson)))
         let had = match previous with Some p -> Journal.count p.History | None -> 0
+        // a run that is written again at its epoch (it went on after a wait) takes the place of the waiting one; one that waits is entered
+        let mutable open' = store.Get openKey |> Option.bind Json.tryParse |> Option.map (fun j -> match j with JArr xs -> xs | _ -> []) |> Option.defaultValue []
         for n in had .. Journal.count s.History - 1 do
             match Journal.tryGet n s.History with
-            | Some r -> store.Put ("run/" + string n) (Json.stringify (recordJson r))
+            | Some r ->
+                let number = s.Base + n
+                store.Put ("run/" + string number) (Json.stringify (recordJson r))
+                open' <- open' |> List.filter (fun e -> not (Json.intOr "flow" 0 e = r.Flow && int64Or "epoch" e = r.Epoch))
+                if not r.Waiting.IsEmpty then open' <- open' @ [ JObj [ "n", JNum(float number); "flow", JNum(float r.Flow); "epoch", JStr(string r.Epoch) ] ]
             | None -> ()
-        store.Put "runs" (string (Journal.count s.History))
+        store.Put openKey (Json.stringify (JArr open'))
+        store.Put "runs" (string (s.Base + Journal.count s.History))
 
     /// Reads the state back (an empty one, at `nowMs`, when the store holds none).
     let load (store: Store) (nowMs: int64) : State =
@@ -77,11 +90,13 @@ module Codec =
                 | Some(JArr items) -> items |> List.map appliedOf |> List.fold (fun s a -> snd (Sink.write { Worker = 0; Fence = a.Fence; Until = 0L } a.Key a.Value s)) Sink.empty
                 | _ -> Sink.empty
             let count = store.Get "runs" |> Option.bind Numbers.parseInt |> Option.defaultValue 0
+            let waiting = match store.Get openKey |> Option.bind Json.tryParse with Some(JArr xs) -> xs |> List.map (fun e -> Json.intOr "n" 0 e) | _ -> []
+            let wanted = (waiting |> List.filter (fun n -> n < count - keep)) @ [ max 0 (count - keep) .. count - 1 ]
             let history =
-                [ 0 .. count - 1 ] |> List.fold (fun h n ->
+                wanted |> List.fold (fun h n ->
                     match store.Get("run/" + string n) |> Option.bind Json.tryParse with
                     | Some j -> let r = recordOf j in History.add r.Flow r.Epoch r.At r.Trigger r.Start { Events = []; Out = r.Out; Sink = Sink.empty; WaitedMs = r.WaitedMs; Waiting = r.Waiting; Over = r.Over } h
                     | None -> h) History.empty
             let holder = match Json.field "holder" meta with Some(JObj _ as h) -> Some(Json.intOr "worker" 0 h, int64Or "until" h) | _ -> None
-            { Flows = flows; History = history; Sink = sink; Leases = { Last = int64Or "last" meta; Holder = holder }; Ticked = int64Or "ticked" meta }
+            { Flows = flows; History = history; Sink = sink; Leases = { Last = int64Or "last" meta; Holder = holder }; Ticked = int64Or "ticked" meta; Base = count - wanted.Length }
         | _ -> Service.empty nowMs

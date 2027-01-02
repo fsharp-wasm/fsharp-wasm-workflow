@@ -13,14 +13,16 @@ type State =
       History: History.Log
       Sink: Sink
       Leases: Leases
-      Ticked: int64 }
+      Ticked: int64
+      /// How many runs the store holds that this state did not load (a host that keeps only the latest and the waiting ones reads fewer than there are): the number of the next run is Base + the length of the history.
+      Base: int }
 
 /// A run that a call started.
 type Started = { Flow: int; Trigger: int; Epoch: int64; Run: Run }
 
 module Service =
 
-    let empty (nowMs: int64) : State = { Flows = []; History = History.empty; Sink = Sink.empty; Leases = Lease.none; Ticked = nowMs / 60000L }
+    let empty (nowMs: int64) : State = { Flows = []; History = History.empty; Sink = Sink.empty; Leases = Lease.none; Ticked = nowMs / 60000L; Base = 0 }
 
     /// Publishes a flow (or a new version of the flow with this id).  A flow with a fault is refused, with the first fault in words.
     let publish (id: int) (name: string) (g: Graph) (s: State) : Result<State, string> =

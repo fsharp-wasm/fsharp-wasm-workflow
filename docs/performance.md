@@ -39,7 +39,17 @@ the wires that still wait at each step (Kahn): linear in steps and wires.  A flo
 
 ## The service (Node, the host of fsharp-wasm-edge, `WorkflowServer.wasm`)
 
-1000 webhook requests on a flow of 10 steps: the first ten cost 1.7 ms each, the last ten 17 ms.  200 requests on a flow of 100 steps: 11 ms, then 147 ms.  **The cost of a request grows with the history**: the service reads the whole
-history from the store at every request (`Codec.load`) and every run keeps the output of every step (about 50 KB a run for 100 steps: 10 MB after 200 runs).  This is linear in the runs kept, so quadratic over a lifetime.
-Not fixed yet.  What would fix it: read only the last runs a request needs (a request needs the run it resumes, and the list asks for one flow), keep the payloads of old runs out of the record (or only the last of each step),
-and drop runs after a time.  Until then a service that has run for long needs its history pruned.
+Webhook requests against the service one after another, the cost of a request at the start and at the end (ms, average of ten; the store grows with every run):
+
+| | before 2027-01-02 | after |
+|---|---|---|
+| 10 steps, 1000 requests | 1.7 -> 17.3 | 1.8 -> 4.6 (keep 200) |
+| 10 steps, 1500 requests | | 1.8 -> 2.7 (keep 100) |
+| 100 steps, 200 requests | 11 -> 147 | 10.9 -> 166 (keep 200: nothing pruned yet) |
+| 100 steps, 400 requests | | 11.6 -> 94.7 (keep 100) |
+
+The cost of a request grew with the history: the service read every run from the store at every request.  Now `Codec.load` reads the latest `Codec.keep` (100) runs and the runs that still wait for an answer (an index key `open`,
+kept at every save, so that a run that waits for a week can still go on); the numbers of runs go on (`State.Base`), older runs stay in the store, unread and still there.  A request now costs what the runs it reads cost: flat
+with the history, and with the size of what a run kept (about 50 KB for 100 steps: that is the 95 ms).  What is left: the list of runs of a flow shows the latest hundred and the waiting ones; a store written before this change has
+no `open` index, so a run that waits and is older than the latest hundred is not found (no such store exists outside tests); and the sink (effects done, one entry per effect) is still read and written whole at every request.
+What would go further: keep the payloads of a run apart from its record and read them when a run is opened.

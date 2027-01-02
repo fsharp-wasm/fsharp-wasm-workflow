@@ -94,6 +94,24 @@ let waiting =
     let host = { Host.none with Http = (fun _ -> Pending); Secret = fun _ -> Some "s3cret" }
     let text (r: Response) : string = match r.Body with Text t -> t | Bytes _ -> ""
     testList "A service that waits for answers" [
+        testCase "a request reads the latest runs and the waiting ones, not the whole history; the numbers go on, and an old waiting run can still go on" <| fun () ->
+            let store = memory ()
+            let req (m: string) (path: string) (q: (string * string) list) (headers: (string * string) list) (body: string) : Request = { Method = m; Path = path; Query = q; Headers = headers; Body = body }
+            let call m p q h b = Api.route Host.none 1 1000L store (req m p q h b)
+            // a flow that waits (one hour), so that every run is put down waiting
+            let waits = FlowFile.toJson [ n 1 "webhook" [ "path", "/hooks/w" ]; n 2 "wait" [ "seconds", "3600" ]; n 3 "deadletter" []; w 10 1 "out" 2 "in"; w 11 2 "out" 3 "in" ]
+            Expect.equal (call "PUT" "/api/flows/1" [ "name", "w" ] [] waits).Status 200 "published"
+            let count = Codec.keep + 60
+            for i in 1 .. count do call "POST" "/hooks/w" [] [ "x-request-id", string i ] "{}" |> ignore
+            let state = Codec.load store 1000L
+            Expect.equal (History.ofFlow 1 state.History |> List.length) count "the runs that wait are all read, however old: they are the ones that can go on"
+            // finish them all with a tick an hour later: no run waits then, and only the latest are read
+            let later = Api.route Host.none 1 (1000L + 3700L * 1000L) store (req "POST" "/api/tick" [] [] "")
+            Expect.equal later.Status 200 "the clock went on"
+            let after = Codec.load store (1000L + 3700L * 1000L)
+            Expect.isTrue (History.ofFlow 1 after.History |> List.length <= Codec.keep) "a request reads at most the latest runs once nothing waits"
+            Expect.equal (after.Base + FSharp.Wasm.Persist.Journal.count after.History) (int (store.Get "runs" |> Option.get |> int)) "and the next number is the next number of the store, read or not"
+            Expect.isTrue (count + count <= int (store.Get "runs" |> Option.get |> int)) "each run that went on was kept again at its number"
         testCase "a webhook is answered when the request its flow sent has been answered, and the state is in the store in between" <| fun () ->
             let store = memory ()
             Api.route host 1 1000L store { Method = "PUT"; Path = "/api/flows/1"; Query = []; Headers = []; Body = file } |> ignore
