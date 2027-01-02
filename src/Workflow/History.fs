@@ -14,7 +14,9 @@ type Record =
       WaitedMs: int
       /// the steps that waited for an answer when the run was put down (none once it is over)
       Waiting: (int * int * string) list
-      Over: bool }
+      Over: bool
+      /// the number of the run in the store of a service (-1 for a run that is not stored yet): what a host that keeps the payloads apart asks for them by
+      Number: int }
 
 /// The history of runs: a journal of `Record`s, on one chain per flow, so that "the runs of this flow" does not scan the runs of the others.  A value: a view that someone holds stays as it was.
 module History =
@@ -27,7 +29,10 @@ module History =
 
     /// Keeps a run.
     let add (flow: int) (epoch: int64) (at: int64) (trigger: int) (start: string) (run: Run) (log: Log) : Log =
-        Journal.append [ slot flow ] { Flow = flow; Epoch = epoch; At = at; Trigger = trigger; Start = start; Events = run.Events; Out = run.Out; WaitedMs = run.WaitedMs; Waiting = run.Waiting; Over = run.Over } log
+        Journal.append [ slot flow ] { Flow = flow; Epoch = epoch; At = at; Trigger = trigger; Start = start; Events = run.Events; Out = run.Out; WaitedMs = run.WaitedMs; Waiting = run.Waiting; Over = run.Over; Number = -1 } log
+
+    /// Keeps a run that was read back as it is (a host that reads the store).
+    let addRecord (r: Record) (log: Log) : Log = Journal.append [ slot r.Flow ] r log
 
     /// The runs of a flow, the latest first.
     let ofFlow (flow: int) (log: Log) : Record list = Journal.chain (slot flow) log

@@ -14,8 +14,11 @@ module Contract =
     let publish : Endpoint<int * string option, FSharp.Wasm.Data.Json, FSharp.Wasm.Data.Json> =
         Endpoint.put "publishFlow" (Route.two "/api/flows/{id}?name={name}" Param.int (Param.optional Param.text)) Codec.json Codec.json
 
-    /// The runs of a flow, the latest first: `[{ epoch, at, trigger, outcome, waitedMs, waiting, out }]`.
+    /// The runs of a flow, the latest first: `[{ epoch, at, trigger, outcome, waitedMs, waiting }]` (no payloads: `run` has them).
     let runs : Endpoint<int, unit, FSharp.Wasm.Data.Json> = Endpoint.get "listRuns" (Route.one "/api/runs?flow={flow}" Param.int) Codec.json
+
+    /// One run of a flow with everything it kept: `{ epoch, at, trigger, outcome, waitedMs, waiting, out }`; the list has no `out`, so that it stays light however large the payloads are.  404 when there is none.
+    let run : Endpoint<int * string, unit, FSharp.Wasm.Data.Json> = Endpoint.get "getRun" (Route.two "/api/run?flow={flow}&epoch={epoch}" Param.int Param.text) Codec.json
 
     /// The clock moved by hand: the schedules that came due run, the timers that ran out go on.
     let tick : Endpoint<unit, unit, FSharp.Wasm.Data.Json> = Endpoint.post "tick" (Route.at "/api/tick") Codec.unit Codec.json

@@ -48,8 +48,21 @@ Webhook requests against the service one after another, the cost of a request at
 | 100 steps, 200 requests | 11 -> 147 | 10.9 -> 166 (keep 200: nothing pruned yet) |
 | 100 steps, 400 requests | | 11.6 -> 94.7 (keep 100) |
 
-The cost of a request grew with the history: the service read every run from the store at every request.  Now `Codec.load` reads the latest `Codec.keep` (100) runs and the runs that still wait for an answer (an index key `open`,
-kept at every save, so that a run that waits for a week can still go on); the numbers of runs go on (`State.Base`), older runs stay in the store, unread and still there.  A request now costs what the runs it reads cost: flat
-with the history, and with the size of what a run kept (about 50 KB for 100 steps: that is the 95 ms).  What is left: the list of runs of a flow shows the latest hundred and the waiting ones; a store written before this change has
-no `open` index, so a run that waits and is older than the latest hundred is not found (no such store exists outside tests); and the sink (effects done, one entry per effect) is still read and written whole at every request.
-What would go further: keep the payloads of a run apart from its record and read them when a run is opened.
+The cost of a request grew with the history: the service read every run from the store at every request.  Two steps (both 2027-01-02):
+
+1. `Codec.load` reads the latest `Codec.keep` (100) runs and the runs that still wait for an answer (an index key `open`, kept at every save, so that a run that waits for a week can still go on); the numbers of runs go on
+   (`State.Base`), older runs stay in the store, unread.
+2. The payloads of a finished run are a key of their own (`out/<n>`); its record (`run/<n>`) is small.  A run that waits keeps its payloads in its record (a resume needs them).  `GET /api/runs` lists runs without payloads,
+   and the new `GET /api/run?flow=&epoch=` gives one run with everything; the editor asks for it when a run is opened (`Msg.OpenRun`).
+
+| 100 steps, 400 requests | last ten requests |
+|---|---|
+| all runs read (before step 1) | 147 ms at 200 requests |
+| latest 100 runs read, payloads in the record | 94.5 ms |
+| payloads apart | **4.9 ms** (first ten 6.5 ms: the same) |
+| 10 steps, 1500 requests | 0.8 ms (first ten 1.7 ms) |
+
+A request now costs about what the runs it needs cost to start, not what they kept.  What is left: the list of runs of a flow shows the latest hundred and the waiting ones; a store written before this change has no
+`open` index, so a run that waits and is older than the latest hundred is not found (no such store exists outside tests), and records with inline payloads are still read as they are; and the sink (effects done, one entry per
+effect) is still read and written whole at every request, which only matters with thousands of effects (its fix needs a lookup by key in `Sink`: a core design).  Not done, deliberately: pruning by age (it deletes data: the
+maintainer's wish).

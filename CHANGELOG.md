@@ -22,6 +22,7 @@ All notable changes to this project are documented here.  Cut into a section per
 - 2027-01-02: the Cloudflare tick path is tested on workerd (edge tests/host/workflow-cloudflare.mjs).
 - 2027-01-02: `tests/Workflow.Bench` and docs/performance.md: a flow of many steps over many items, measured under .NET and WebAssembly GC.
 ### Changed
+- 2027-01-02: the payloads of a finished run are a key of their own (`out/<n>`), `GET /api/runs` lists runs without them and `GET /api/run?flow=&epoch=` gives one run whole (`Contract.run`); the editor asks for it when a run is opened (`Msg.OpenRun`). 100 steps, 400 requests: 94.5 ms -> 4.9 ms a request.
 - 2027-01-02: credentials are sealed by the host (core#57, FSharp.Wasm.Secrets at 0.2.12): `Api.serveSealed` seals on save (503 without a key, never plain), the module's `send` opens a credential for the one request that uses it (`HttpCall.Credential`); the service's own token key is not sealed yet (the gate needs the host's verify).
 - 2027-01-02: a request of the service reads the latest 100 runs and the waiting ones, not the whole history (`Codec.keep`, the `open` index, `State.Base`): 1000 requests on a 10-step flow cost 2.7 ms at the end instead of 17.
 - 2027-01-02: `Plan.order` is linear in steps and wires (it took the cube of the steps: 100 items x 1000 steps went from 107 s to 1.4 s).

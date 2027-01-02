@@ -21,10 +21,20 @@ module Codec =
     let private appliedJson (a: Applied) : Json =
         JObj [ "flow", JNum(float a.Key.Flow); "step", JNum(float a.Key.Step); "epoch", JStr(string a.Key.Epoch); "item", JStr(string a.Key.Item); "value", JStr a.Value; "fence", JStr(string a.Fence) ]
 
+    /// What every step of a run put out, as one key of its own (`out/<n>`): the record is small and a request does not read payloads that nobody asks for.
+    let private outJson (r: Record) : Json =
+        JArr(r.Out |> List.map (fun (s, p, v) -> JObj [ "step", JNum(float s); "port", JStr p; "payload", JStr v ]))
+
+    let private outOfJson (j: Json) : (int * string * string) list =
+        match j with
+        | JArr os -> os |> List.map (fun o -> Json.intOr "step" 0 o, Json.stringOr "port" "" o, Json.stringOr "payload" "" o)
+        | _ -> []
+
     let private recordJson (r: Record) : Json =
         JObj [ "flow", JNum(float r.Flow); "epoch", JStr(string r.Epoch); "at", JStr(string r.At); "trigger", JNum(float r.Trigger); "start", JStr r.Start
                "waited", JNum(float r.WaitedMs); "waiting", JArr(r.Waiting |> List.map (fun (s, k, c) -> JObj [ "step", JNum(float s); "try", JNum(float k); "call", JStr c ])); "over", JBool r.Over; "outcome", JStr(History.outcome r)
-               "out", JArr(r.Out |> List.map (fun (s, p, v) -> JObj [ "step", JNum(float s); "port", JStr p; "payload", JStr v ])) ]
+               ]
+        |> fun j -> if r.Waiting.IsEmpty then j else (match j with JObj fs -> JObj(fs @ [ "out", outJson r ]) | other -> other)
 
     /// Epochs and fences are written as text, because a JSON number is a double.
     let private parseInt64 (s: string) : int64 option =
@@ -38,14 +48,15 @@ module Codec =
         | Some(JNum n) -> int64 n
         | _ -> 0L
 
-    let private recordOf (j: Json) : Record =
+    let private recordOf (number: int) (j: Json) : Record =
         { Flow = Json.intOr "flow" 0 j
           Epoch = int64Or "epoch" j
           At = int64Or "at" j
           Trigger = Json.intOr "trigger" 0 j
           Start = Json.stringOr "start" "" j
           Events = []
-          Out = Json.listOf "out" j |> List.map (fun o -> Json.intOr "step" 0 o, Json.stringOr "port" "" o, Json.stringOr "payload" "" o)
+          Out = (match Json.field "out" j with Some o -> outOfJson o | None -> [])
+          Number = number
           WaitedMs = Json.intOr "waited" 0 j
           Waiting = Json.listOf "waiting" j |> List.map (fun w -> Json.intOr "step" 0 w, Json.intOr "try" 1 w, Json.stringOr "call" "" w)
           Over = (match Json.field "over" j with Some(JBool b) -> b | _ -> false) }
@@ -70,11 +81,16 @@ module Codec =
             | Some r ->
                 let number = s.Base + n
                 store.Put ("run/" + string number) (Json.stringify (recordJson r))
+                if r.Waiting.IsEmpty then store.Put ("out/" + string number) (Json.stringify (outJson r))
                 open' <- open' |> List.filter (fun e -> not (Json.intOr "flow" 0 e = r.Flow && int64Or "epoch" e = r.Epoch))
                 if not r.Waiting.IsEmpty then open' <- open' @ [ JObj [ "n", JNum(float number); "flow", JNum(float r.Flow); "epoch", JStr(string r.Epoch) ] ]
             | None -> ()
         store.Put openKey (Json.stringify (JArr open'))
         store.Put "runs" (string (s.Base + Journal.count s.History))
+
+    /// What the steps of the run stored as number `n` put out (empty for a run that is not there).
+    let outOf (store: Store) (n: int) : (int * string * string) list =
+        store.Get("out/" + string n) |> Option.bind Json.tryParse |> Option.map outOfJson |> Option.defaultValue []
 
     /// Reads the state back (an empty one, at `nowMs`, when the store holds none).
     let load (store: Store) (nowMs: int64) : State =
@@ -95,7 +111,7 @@ module Codec =
             let history =
                 wanted |> List.fold (fun h n ->
                     match store.Get("run/" + string n) |> Option.bind Json.tryParse with
-                    | Some j -> let r = recordOf j in History.add r.Flow r.Epoch r.At r.Trigger r.Start { Events = []; Out = r.Out; Sink = Sink.empty; WaitedMs = r.WaitedMs; Waiting = r.Waiting; Over = r.Over } h
+                    | Some j -> History.addRecord (recordOf n j) h
                     | None -> h) History.empty
             let holder = match Json.field "holder" meta with Some(JObj _ as h) -> Some(Json.intOr "worker" 0 h, int64Or "until" h) | _ -> None
             { Flows = flows; History = history; Sink = sink; Leases = { Last = int64Or "last" meta; Holder = holder }; Ticked = int64Or "ticked" meta; Base = count - wanted.Length }

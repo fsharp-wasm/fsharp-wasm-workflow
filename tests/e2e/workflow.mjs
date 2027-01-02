@@ -238,7 +238,13 @@ try {
   const seen = [];
   await page.route('**/api/runs**', async (route) => {
     seen.push({ url: route.request().url(), authorization: route.request().headers()['authorization'] ?? null });
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ epoch: '7', at: '1000', trigger: 1, outcome: 'ran', waitedMs: 0, waiting: [], out: [{ step: 1, port: 'out', payload: '{}' }] }]) });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ epoch: '7', at: '1000', trigger: 1, outcome: 'ran', waitedMs: 0, waiting: [] }]) });
+  });
+  // the list has no payloads: one run is asked for by itself, with the same token
+  const oneRun = [];
+  await page.route('**/api/run?**', async (route) => {
+    oneRun.push({ url: route.request().url(), authorization: route.request().headers()['authorization'] ?? null });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ epoch: '7', at: '1000', trigger: 1, outcome: 'ran', waitedMs: 0, waiting: [], out: [{ step: 1, port: 'out', payload: '{"n":1}' }] }) });
   });
   await click(TAB, RUN);
   await click(ADDRESS, 0);
@@ -260,6 +266,9 @@ try {
   await snap('service-loaded');
   check('the page asks the service for the runs of the flow by the shared contract, with the token in the header', seen.length === 1 && seen[0].url.includes('/api/runs?flow=1') && seen[0].authorization === `Bearer ${TOKEN}`, JSON.stringify(seen));
   check('the runs that came are listed, one button each', (await where(FIRST_RUN, 0)) !== null);
+  await click(FIRST_RUN, 0);
+  await page.waitForTimeout(800);
+  check('a run that is opened is asked for by itself (flow and epoch), with the token, and drawn', oneRun.length === 1 && oneRun[0].url.includes('/api/run?flow=1&epoch=7') && oneRun[0].authorization === `Bearer ${TOKEN}`, JSON.stringify(oneRun));
   // the processes that the service has, asked by the same contract and the same token
   const asking = [];
   await page.route('**/api/processes**', async (route) => {

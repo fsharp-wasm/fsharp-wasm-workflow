@@ -31,7 +31,12 @@ let api =
             Expect.equal first.Status 200 "ran"
             Expect.isTrue ((text first).Contains "\"trigger\":1") "by the webhook"
             let runs = text (call "GET" "/api/runs" [ "flow", "1" ] [] "")
-            Expect.isTrue (runs.Contains "total\\\":10") "the result of the formula is in the history"
+            Expect.isFalse (runs.Contains "total") "the list of runs has no payloads"
+            let one = text (call "GET" "/api/run" [ "flow", "1"; "epoch", "7" ] [] "")
+            Expect.isTrue (one.Contains "total\\\":10") "the result of the formula is in the run itself"
+            Expect.isFalse ((store.Get "run/0" |> Option.get).Contains "total") "the record of a finished run has no payloads"
+            Expect.isTrue ((store.Get "out/0" |> Option.get).Contains "total") "they are a key of their own"
+            Expect.equal (call "GET" "/api/run" [ "flow", "1"; "epoch", "99" ] [] "").Status 404 "a run that is not there is not found"
             Expect.equal (call "POST" "/hooks/nothing" [] [] "{}").Status 200 "a path nobody serves starts nothing, and that is not an error"
             let again = call "POST" "/hooks/orders" [] [ "x-request-id", "7" ] "{\"price\":2.5,\"quantity\":4}"
             Expect.equal again.Status 200 "the same delivery again"
@@ -156,7 +161,7 @@ let waiting =
             Expect.isTrue ((text replies.[0]).Contains "\"outcome\":\"ran\"") "the flow ran to its end"
             (snd sent.[1]) (Answered(200, "{\"id\":42}"))
             Expect.equal replies.Count 1 "an answer delivered twice changes nothing"
-            Expect.isTrue ((text (Api.route host 1 3000L store { Method = "GET"; Path = "/api/runs"; Query = [ "flow", "1" ]; Headers = []; Body = "" })).Contains "42") "the history holds what came"
+            Expect.isTrue ((text (Api.route host 1 3000L store { Method = "GET"; Path = "/api/run"; Query = [ "flow", "1"; "epoch", "3" ]; Headers = []; Body = "" })).Contains "42") "the history holds what came"
     ]
 
 let guard =

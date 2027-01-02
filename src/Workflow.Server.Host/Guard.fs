@@ -19,7 +19,7 @@ module Guard =
     /// What a request needs: a role, or nothing (the health check, and paths that the service does not have: those are 404 whoever asks).
     let needs (req: Request) : string option =
         match req.Method, Http.segments req.Path with
-        | "GET", [ "api"; "flows" ] | "GET", [ "api"; "runs" ] | "GET", [ "api"; "processes" ] | "GET", [ "api"; "credentials" ] -> Some Role.read
+        | "GET", [ "api"; "flows" ] | "GET", [ "api"; "runs" ] | "GET", [ "api"; "run" ] | "GET", [ "api"; "processes" ] | "GET", [ "api"; "credentials" ] -> Some Role.read
         | ("PUT" | "DELETE"), [ "api"; "credentials"; _ ] -> Some Role.credentials
         | "PUT", [ "api"; "flows"; _ ] -> Some Role.write
         | "POST", [ "api"; "tick" ] -> Some Role.run

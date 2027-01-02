@@ -46,6 +46,18 @@ let private askForRuns (address: string) (flow: int) : unit =
                 | Ok _ -> Error "that is not a list of runs"
                 | Error fault -> Error(string fault.Status + " " + fault.Message))))
 
+/// One run with its payloads (the list has none): the endpoint `run` of the contract.  The answer goes back to the editor as `RunLoaded`.
+let private askForRun (address: string) (flow: int) (epoch: string) : unit =
+    let token = Browser.Storage.Local.get tokenKey
+    let client = FSharp.Wasm.Api.Client.create Browser.Stores.http address
+    let client = if isNull token || token = "" then client else FSharp.Wasm.Api.Client.withHeader "authorization" ("Bearer " + token) client
+    FSharp.Wasm.Api.Client.call client Workflow.Server.Contract.run (flow, epoch) () (fun answer ->
+        back.Send(
+            RunLoaded(
+                match answer with
+                | Ok run -> Ok(FSharp.Wasm.Data.Json.stringify run)
+                | Error fault -> Error(string fault.Status + " " + fault.Message))))
+
 /// The processes that a service has, as outlines: the endpoint of the shared contract, like the runs.
 let private askForProcesses (address: string) : unit =
     let token = Browser.Storage.Local.get tokenKey
@@ -91,6 +103,7 @@ let private env : Env =
       Download = fun name text -> Browser.Files.download name "application/json" text
       Copy = fun text -> Browser.Clipboard.writeText text ignore ignore
       Runs = askForRuns
+      Run = askForRun
       Token = fun t -> Browser.Storage.Local.set tokenKey t
       Processes = askForProcesses
       Credentials = askForCredentials

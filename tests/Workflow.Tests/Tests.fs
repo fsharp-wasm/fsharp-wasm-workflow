@@ -427,7 +427,7 @@ let history =
             Expect.equal again.Sink.Applied.Length 1 "one write in all"
         testCase "a pin stands in for a step, to test what comes after it" <| fun () ->
             let r = Engine.executeWith Retry.standard ok (lease 1L) 1 1L Sink.empty g [ 2, "out", "[{\"id\":1}]" ] [] None "go"
-            Expect.equal (History.outputOf 3 { Flow = 1; Epoch = 1L; At = 0L; Trigger = 1; Start = ""; Events = r.Events; Out = r.Out; WaitedMs = 0; Waiting = []; Over = false }) [ "out", "invoice([{\"id\":1}])" ] "step 3 was fed the pin"
+            Expect.equal (History.outputOf 3 { Flow = 1; Epoch = 1L; At = 0L; Trigger = 1; Start = ""; Events = r.Events; Out = r.Out; WaitedMs = 0; Waiting = []; Over = false; Number = -1 }) [ "out", "invoice([{\"id\":1}])" ] "step 3 was fed the pin"
     ]
 
 let suites : Test list = [ catalogue; check; plan; doc; ledger; engine; triggers; history ]

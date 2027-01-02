@@ -16,13 +16,18 @@ open Workflow.Connectors
 ///   ANY  /hooks/...                      a webhook: every flow with a Webhook trigger for that path runs; the header x-request-id makes a delivery twice one run
 module Api =
 
+    /// A run for a list: how it went, without what every step put out (the payloads are large; `runFull` has them).
     let private runJson (r: Record) : Json =
         JObj [ "epoch", JStr(string r.Epoch); "at", JStr(string r.At); "trigger", JNum(float r.Trigger); "outcome", JStr(History.outcome r); "waitedMs", JNum(float r.WaitedMs)
-               "waiting", JArr(r.Waiting |> List.map (fun (step, k, _) -> JObj [ "step", JNum(float step); "try", JNum(float k) ]))
-               "out", JArr(r.Out |> List.map (fun (s, p, v) -> JObj [ "step", JNum(float s); "port", JStr p; "payload", JStr v ])) ]
+               "waiting", JArr(r.Waiting |> List.map (fun (step, k, _) -> JObj [ "step", JNum(float step); "try", JNum(float k) ])) ]
+
+    let private runFull (r: Record) : Json =
+        match runJson r with
+        | JObj fields -> JObj(fields @ [ "out", JArr(r.Out |> List.map (fun (s, p, v) -> JObj [ "step", JNum(float s); "port", JStr p; "payload", JStr v ])) ])
+        | j -> j
 
     let private startedJson (x: Started) : Json =
-        JObj [ "flow", JNum(float x.Flow); "trigger", JNum(float x.Trigger); "outcome", JStr(History.outcome { Flow = x.Flow; Epoch = 0L; At = 0L; Trigger = x.Trigger; Start = ""; Events = x.Run.Events; Out = x.Run.Out; WaitedMs = x.Run.WaitedMs; Waiting = x.Run.Waiting; Over = x.Run.Over }) ]
+        JObj [ "flow", JNum(float x.Flow); "trigger", JNum(float x.Trigger); "outcome", JStr(History.outcome { Flow = x.Flow; Epoch = 0L; At = 0L; Trigger = x.Trigger; Start = ""; Events = x.Run.Events; Out = x.Run.Out; WaitedMs = x.Run.WaitedMs; Waiting = x.Run.Waiting; Over = x.Run.Over ; Number = -1 }) ]
 
     /// The id of a delivery: the header of the caller, or else the next number of the history.
     let private epochOf (req: Request) (s: State) : int64 =
@@ -78,6 +83,12 @@ module Api =
                 Ok(JObj [ "removed", JStr name ])
             else Error(FSharp.Wasm.Api.Fault.notFound))
           FSharp.Wasm.Api.Api.on Contract.runs (fun c flow () -> Ok(JArr(History.ofFlow flow c.State.History |> List.map runJson)))
+          FSharp.Wasm.Api.Api.on Contract.run (fun c (flow, epoch) () ->
+            match (match System.Int64.TryParse epoch with | true, e -> Some e | _ -> None) |> Option.bind (fun e -> History.find flow e c.State.History) with
+            | Some r ->
+                // a finished run's payloads are apart in the store (`Codec.outOf`); one that waits has them with it
+                Ok(runFull (if r.Out.IsEmpty && r.Number >= 0 then { r with Out = Codec.outOf c.Store r.Number } else r))
+            | None -> Error(FSharp.Wasm.Api.Fault.notFound))
           FSharp.Wasm.Api.Api.on Contract.tick (fun c () () ->
             match Service.tick c.Host c.Worker c.NowMs c.State with
             | Ok(after, started) -> Codec.save c.Store (Some c.State) after; Ok(JObj [ "runs", JArr(started |> List.map startedJson) ])

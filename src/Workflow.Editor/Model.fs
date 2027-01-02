@@ -81,6 +81,8 @@ type Env =
       Copy: string -> unit
       /// asks the service at this address for the runs of the flow with this id; the answer comes later as `RunsLoaded`.  The token is the host's own and never passes through the model
       Runs: string -> int -> unit
+      /// asks the service for ONE run of the flow with its payloads (address, flow, epoch); the answer comes later as `RunLoaded`.  The list of runs has none, so that it stays light.
+      Run: string -> int -> string -> unit
       /// keeps the token of the service as it is typed (the host puts it into the header of its requests); the editor never passes it on
       Token: string -> unit
       /// asks the service at this address for the processes it has; the answer comes later as `ProcessesLoaded`
@@ -93,7 +95,7 @@ type Env =
       RemoveCredential: string -> string -> unit }
 
 module Env =
-    let none : Env = { Remember = ignore; Recall = (fun () -> ""); Download = (fun _ _ -> ()); Copy = ignore; Runs = (fun _ _ -> ()); Token = ignore; Processes = ignore; Credentials = ignore; SaveCredential = (fun _ _ _ -> ()); RemoveCredential = (fun _ _ -> ()) }
+    let none : Env = { Remember = ignore; Recall = (fun () -> ""); Download = (fun _ _ -> ()); Copy = ignore; Runs = (fun _ _ -> ()); Run = (fun _ _ _ -> ()); Token = ignore; Processes = ignore; Credentials = ignore; SaveCredential = (fun _ _ _ -> ()); RemoveCredential = (fun _ _ -> ()) }
 
 type Msg =
     | Gui of UiMsg
@@ -141,6 +143,9 @@ type Msg =
     | RevealToken
     /// what the service answered: the runs as text, or why not
     | RunsLoaded of Result<string list, string>
+    /// a run of the list is opened: the service is asked for it with its payloads, unless the text already has them
+    | OpenRun of string
+    | RunLoaded of Result<string, string>
     /// ask the service for its processes
     | LoadProcesses
     | SetCredName of string
@@ -597,6 +602,13 @@ module Model =
              else (env.RemoveCredential (m.Service.Trim()) (m.CredName.Trim()); say "Removing..." m))
         | CredentialChanged(Ok name) -> (if m.Service.Trim() <> "" then env.Credentials (m.Service.Trim())); say ("Done: " + name) m
         | CredentialChanged(Error why) -> say ("The service refused: " + why) m
+        | OpenRun text ->
+            (match Json.tryParse text, Numbers.parseInt (m.ServiceFlow.Trim()) with
+             | Some j, _ when (Json.field "out" j).IsSome -> update env m (ShowRun text)
+             | Some j, Some flow when m.Service.Trim() <> "" && Json.stringOr "epoch" "" j <> "" -> env.Run (m.Service.Trim()) flow (Json.stringOr "epoch" "" j); say "Asking the service for the run..." m
+             | _ -> say "That is not a run of the server." m)
+        | RunLoaded(Ok text) -> update env m (ShowRun text)
+        | RunLoaded(Error why) -> say ("The service did not give the run: " + why) m
         | RunsLoaded(Error why) -> say ("The service did not give the runs: " + why) m
         | StopRun -> { m with Report = None }
         | SaveFile ->

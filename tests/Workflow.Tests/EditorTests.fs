@@ -340,6 +340,19 @@ let dryRun =
             Expect.equal m2.RunList [ run ] "the runs that came"
             Expect.equal m2.Toast (Some "1 run from the service") "and the person is told"
             Expect.isTrue ((m1 |> send env [ Msg.RunsLoaded(Error "401 not signed in") ]).Toast.Value.Contains "401") "a refusal of the service is said in the words it gave"
+        testCase "a run of the list is asked for by itself, and what comes is shown; a run that already has its payloads is shown at once" <| fun () ->
+            let asked = ResizeArray<string * int * string>()
+            let env = { Env.none with Run = fun address flow epoch -> asked.Add((address, flow, epoch)) }
+            let m1 = open_ wide Model.example |> send env [ Msg.SetService "https://flows.example"; Msg.SetServiceFlow "3" ]
+            let listed = "{\"epoch\":\"7\",\"outcome\":\"ran\",\"waiting\":[]}"
+            let m2 = m1 |> send env [ Msg.OpenRun listed ]
+            Expect.equal (List.ofSeq asked) [ "https://flows.example", 3, "7" ] "the service is asked for that run"
+            Expect.isTrue m2.Report.IsNone "and nothing is shown before it answers"
+            let full = "{\"epoch\":\"7\",\"outcome\":\"ran\",\"waiting\":[],\"out\":[{\"step\":1,\"port\":\"out\",\"payload\":\"{}\"}]}"
+            Expect.isTrue ((m2 |> send env [ Msg.RunLoaded(Ok full) ]).Report.IsSome) "the run that came is shown"
+            Expect.equal asked.Count 1 "without asking again"
+            Expect.isTrue ((m1 |> send env [ Msg.OpenRun full ]).Report.IsSome && asked.Count = 1) "a run with its payloads is shown without a request"
+            Expect.isTrue ((m2 |> send env [ Msg.RunLoaded(Error "404 not found") ]).Toast.Value.Contains "404") "a refusal is said"
         testCase "the address of the service is typed into its field, and so is the number of the flow" <| fun () ->
             let m = open_ wide Model.example |> send Env.none [ Msg.Gui(UiMsg.Focus "service/address"); Msg.Typed "http://x"; Msg.Gui(UiMsg.Focus "service/flow"); Msg.Key "Backspace"; Msg.Typed "4" ]
             Expect.equal m.Service "http://x" "what was typed is the address"

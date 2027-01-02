@@ -517,7 +517,7 @@ module View =
               field ui "Flow number" (TextField.viewNamed ui "service/flow" "Number of the flow at the service" (fun t -> ui.Send(SetServiceFlow t)) { Value = m.ServiceFlow; Placeholder = "1"; Width = Properties.Width })
               field ui "Token" (TextField.viewSecret ui "service/token" "Token of the service" m.TokenShown m.Token.Text m.Token.Caret (m.Focus = Some "service/token") Properties.Width (fun () -> ui.Send(Gui(UiMsg.Focus "service/token"))) (fun () -> ui.Send RevealToken))
               button ui "service/load" "Load runs" Button.Secondary width true LoadRuns, th.ControlHeight ]
-            @ (m.RunList |> List.mapi (fun i text -> button ui ("service/run-" + string i) (runLabel text) Button.Secondary width true (ShowRun text), th.ControlHeight))
+            @ (m.RunList |> List.mapi (fun i text -> button ui ("service/run-" + string i) (runLabel text) Button.Secondary width true (OpenRun text), th.ControlHeight))
             @ [ button ui "service/load-processes" "Load processes" Button.Secondary width true LoadProcesses, th.ControlHeight ]
             @ (m.ProcessList |> List.mapi (fun i o -> button ui ("service/process-" + string i) ("Process: " + o.Name) Button.Secondary width true (ShowProcess o), th.ControlHeight))
             @ [ Label.view ui Label.Caption "Credentials (names only)", 16.0f
