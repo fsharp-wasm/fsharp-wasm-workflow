@@ -19,6 +19,7 @@ All notable changes to this project are documented here.  Cut into a section per
 - Characterisation of three state machines: the forecast's budget cycle, the shop's order status, and a finding on the boards of Teach (not a state machine).
 - 2027-01-01: the guard of the service (`Guard`, on `FSharp.Wasm.Auth`): every route but `/healthz` needs a token of the service's own with the role of the route (`flows.read`, `flows.write`, `flows.run`, `hooks.call`) or `admin`; 401 for a token that is missing, expired or signed with another key, 403 for a role that does not fit; no key, no service.
 - 2027-01-02: docs/flows.md: how to build a flow, with three example flows that the suite runs (order to CRM to mail, a report after a wait, invoices by status with an error branch) and a test that the document shows their files as written.
+- 2027-01-02: the Cloudflare tick path is tested on workerd (edge tests/host/workflow-cloudflare.mjs).
 - 2027-01-02: `tests/Workflow.Bench` and docs/performance.md: a flow of many steps over many items, measured under .NET and WebAssembly GC.
 ### Changed
 - 2027-01-02: `Plan.order` is linear in steps and wires (it took the cube of the steps: 100 items x 1000 steps went from 107 s to 1.4 s).

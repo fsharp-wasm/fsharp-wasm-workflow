@@ -355,4 +355,4 @@ header `x-request-id` makes a delivery twice one run); every route but `/healthz
 - No loop over steps (the *List* step covers the common case), no sub-flow yet (it waits for the drawers of the shell: a sub-flow will be a flow by id).
 - Credentials are stored as plain text by the host until the platform has a sealing API (fsharp-wasm-core#57); the service must not be deployed with a real credential before that.
 - No adapters for mail, chat and query on the edge host yet: those steps are tried and kept there.  The dry run has made-up ones.
-- The Cloudflare path of the clock (`scheduled` calling `tick`) is written but not tested; Node is tested.
+- The Cloudflare clock (`scheduled` calling `tick`) is tested on workerd through Miniflare as far as the call reaching `tick` (2027-01-02; it found a fault that is fixed); that a due flow is started there is tested on Node only.
