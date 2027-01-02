@@ -380,17 +380,17 @@ let dryRun =
             Expect.equal (m2 |> send env [ Msg.ShowProcess budget ]).Tab ProcessTab "and a process is shown in its tab"
             Expect.isTrue ((m1 |> send env [ Msg.ProcessesLoaded(Error "403 not allowed") ]).Toast.Value.Contains "403") "a refusal is said"
         testCase "a credential is saved by name and value, the value leaves the editor with the save and is in nothing it says, and only names come back" <| fun () ->
-            let saved = ResizeArray<string * string * string>()
+            let saved = ResizeArray<string * string * string * string>()
             let removed = ResizeArray<string * string>()
-            let env = { Env.none with SaveCredential = (fun a n v -> saved.Add((a, n, v))); RemoveCredential = (fun a n -> removed.Add((a, n))) }
-            let m0 = open_ wide Model.example |> send env [ Msg.SetService "https://flows.example"; Msg.SetCredName "crm"; Msg.Gui(UiMsg.Focus "service/cred-value"); Msg.Typed "V4LUE"; Msg.Typed "-9" ]
+            let env = { Env.none with SaveCredential = (fun a n o v -> saved.Add((a, n, o, v))); RemoveCredential = (fun a n -> removed.Add((a, n))) }
+            let m0 = open_ wide Model.example |> send env [ Msg.SetService "https://flows.example"; Msg.SetCredName "crm"; Msg.SetCredOrigin "https://crm.example"; Msg.Gui(UiMsg.Focus "service/cred-value"); Msg.Typed "V4LUE"; Msg.Typed "-9" ]
             Expect.equal m0.CredValue.Text "V4LUE-9" "typed into the secret field"
             Expect.isFalse m0.CredShown "hidden"
             let m1 = m0 |> send env [ Msg.SaveCredential ]
-            Expect.equal (List.ofSeq saved) [ "https://flows.example", "crm", "V4LUE-9" ] "the host got address, name and value"
+            Expect.equal (List.ofSeq saved) [ "https://flows.example", "crm", "https://crm.example", "V4LUE-9" ] "the host got address, name, the address it is for and value"
             Expect.equal m1.CredValue.Text "" "and the editor no longer has the value"
             Expect.isFalse ((defaultArg m1.Toast "").Contains "V4LUE") "it is not in what the editor says"
-            Expect.equal ((m1 |> send env [ Msg.SaveCredential ]).Toast) (Some "Write the address of the service, the name and the value.") "with no value nothing is sent"
+            Expect.equal ((m1 |> send env [ Msg.SaveCredential ]).Toast) (Some "Write the address of the service, the name, the address it is for and the value.") "with no value nothing is sent"
             Expect.equal (List.ofSeq saved |> List.length) 1 "so it was not sent again"
             let m2 = m1 |> send env [ Msg.CredentialsLoaded(Ok [ "crm"; "mail" ]) ]
             Expect.equal m2.CredNames [ "crm"; "mail" ] "the names that came"

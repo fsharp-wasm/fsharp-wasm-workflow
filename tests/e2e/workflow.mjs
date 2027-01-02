@@ -12,7 +12,7 @@ page.on('console', (m) => logs.push(m.text()));
 const shot = process.env.WORKFLOW_SHOTS ?? '';
 
 // what `probeX`/`probeY` count
-const STEP = 0, ENTRY = 1, TOOL = 2, RUN_BUTTON = 3, TAB = 4, RUN_PANEL = 5, DELETE = 6, TEST = 7, ADDRESS = 8, LOAD = 9, FIRST_RUN = 10, TOKEN_FIELD = 11, LOAD_PROCESSES = 12, FIRST_PROCESS = 13, CRED_NAME = 14, CRED_VALUE = 15, CRED_SAVE = 16;
+const STEP = 0, ENTRY = 1, TOOL = 2, RUN_BUTTON = 3, TAB = 4, RUN_PANEL = 5, DELETE = 6, TEST = 7, ADDRESS = 8, LOAD = 9, FIRST_RUN = 10, TOKEN_FIELD = 11, LOAD_PROCESSES = 12, FIRST_PROCESS = 13, CRED_NAME = 14, CRED_VALUE = 15, CRED_SAVE = 16, CRED_ORIGIN = 17;
 // the tools of the toolbar of a wide window, in order
 const UNDO = 0, REDO = 1, REMOVE = 2, ARRANGE = 3, FIT = 4, ZOOM_OUT = 5, ZOOM_IN = 6, HAND = 7, NEW = 8, SAVE = 9;
 // the buttons of the Run tab: the three scenarios, then the run
@@ -212,7 +212,7 @@ try {
   await page.mouse.wheel(0, 900);
   await page.waitForTimeout(400);
   await snap('phone-credentials');
-  check('and the credentials: the name, the value and the save button', (await high(CRED_NAME, 0)) >= 43.5 && (await high(CRED_VALUE, 0)) >= 43.5 && (await high(CRED_SAVE, 0)) >= 43.5, `${await high(CRED_NAME, 0)} ${await high(CRED_VALUE, 0)} ${await high(CRED_SAVE, 0)}`);
+  check('and the credentials: the name, the value and the save button', (await high(CRED_NAME, 0)) >= 43.5 && (await high(CRED_ORIGIN, 0)) >= 43.5 && (await high(CRED_VALUE, 0)) >= 43.5 && (await high(CRED_SAVE, 0)) >= 43.5, `${await high(CRED_NAME, 0)} ${await high(CRED_VALUE, 0)} ${await high(CRED_SAVE, 0)}`);
 
   // ── a process: handed over by a host, drawn in place of the canvas while its tab is open ────────────────────────────────────────────────
   await page.setViewportSize({ width: 1400, height: 900 });
@@ -297,6 +297,9 @@ try {
   await click(CRED_NAME, 0);
   await page.waitForTimeout(300);
   await page.keyboard.type('crm');
+  await click(CRED_ORIGIN, 0);
+  await page.waitForTimeout(300);
+  await page.keyboard.type('https://crm.example');
   await click(CRED_VALUE, 0);
   await page.waitForTimeout(300);
   await page.keyboard.type(VALUE);
@@ -304,7 +307,7 @@ try {
   await snap('credential-typed');
   await click(CRED_SAVE, 0);
   await page.waitForTimeout(900);
-  check('the credential is saved by its name, with the value in the body of one request and the token in the header', puts.length === 1 && puts[0].url.endsWith('/api/credentials/crm') && puts[0].body === JSON.stringify({ value: VALUE }) && puts[0].authorization === `Bearer ${TOKEN}`, JSON.stringify(puts));
+  check('the credential is saved by its name, with the value in the body of one request and the token in the header', puts.length === 1 && puts[0].url.endsWith('/api/credentials/crm') && puts[0].body === JSON.stringify({ value: VALUE, origin: 'https://crm.example' }) && puts[0].authorization === `Bearer ${TOKEN}`, JSON.stringify(puts));
   await snap('credential-saved');
   check('the value is in no line that the page logged, and in no error', !logs.concat(errors).some((l) => l.includes(VALUE)), 'the value was logged');
   check('the token is in no line that the page logged, and in no error', !logs.concat(errors).some((l) => l.includes(TOKEN)), 'the token was logged');

@@ -30,7 +30,7 @@ module Contract =
     /// The NAMES of the credentials that the service has, never their values: `["crm","mail"]`.
     let credentials : Endpoint<unit, unit, FSharp.Wasm.Data.Json> = Endpoint.get "listCredentials" (Route.at "/api/credentials") Codec.json
 
-    /// A credential saved under a name: the body is `{ "value": "..." }` and nothing in any answer of the service gives it back.  Saving under a name that exists replaces it.
+    /// A credential saved under a name: the body is `{ "value": "...", "origin": "https://api.example.com" }` (the origin the credential may be sent to: the host fills the header for requests to it and to no other) and nothing in any answer of the service gives it back.  Saving under a name that exists replaces it.
     let saveCredential : Endpoint<string, FSharp.Wasm.Data.Json, FSharp.Wasm.Data.Json> = Endpoint.put "saveCredential" (Route.one "/api/credentials/{name}" Param.text) Codec.json Codec.json
 
     /// A credential removed.

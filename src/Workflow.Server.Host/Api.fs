@@ -54,8 +54,16 @@ module Api =
         store.Put("secret/" + name) stored
         store.Put namesKey (String.concat "," (namesOf store @ [ name ] |> List.distinct |> List.sort))
 
-    /// The name a credential is sealed under: the host binds the sealed text to it, so a value cannot be moved under another credential.
-    let sealedAs (name: string) : string = "credential/" + name
+    /// The name a credential is sealed under: the host binds the sealed text to it, so a value cannot be moved under another credential, nor used for another origin than the one it was saved for
+    /// (`SecretName.forSending`: the host fills the header of a request to that origin over https and opens it for nothing else).
+    let sealedAs (origin: string) (name: string) : string = FSharp.Wasm.Secrets.SecretName.forSending origin ("credential/" + name)
+
+    /// The origin of a credential, kept beside it (it is not a secret: it is what the sealed name is made of).
+    let originKey (name: string) : string = "origin/" + name
+
+    /// "https://host" or "https://host:port": an origin and nothing else (no path, no user, no query), https only.
+    let validOrigin (o: string) : bool =
+        o.StartsWith "https://" && o.Length > 8 && o.Length <= 200 && o |> Seq.forall (fun c -> System.Char.IsLetterOrDigit c || c = '.' || c = '-' || c = ':' || c = '/') && not (o.Substring(8).Contains "/")
 
     let private handlers : FSharp.Wasm.Api.Handler<Context> list =
         [ FSharp.Wasm.Api.Api.on Contract.flows (fun c () () ->
@@ -79,6 +87,7 @@ module Api =
           FSharp.Wasm.Api.Api.on Contract.removeCredential (fun c name () ->
             if List.contains name (namesOf c.Store) then
                 c.Store.Delete("secret/" + name)
+                c.Store.Delete(originKey name)
                 c.Store.Put namesKey (String.concat "," (namesOf c.Store |> List.filter (fun n -> n <> name)))
                 Ok(JObj [ "removed", JStr name ])
             else Error(FSharp.Wasm.Api.Fault.notFound))
@@ -179,10 +188,11 @@ module Api =
     let serveSealed (cipher: FSharp.Wasm.Secrets.Cipher) (processes: Workflow.Process.Outline list) (host: Host) (worker: int) (nowMs: unit -> int64) (store: Store) (send: Sender) (req: Request) (reply: Response -> unit) : unit =
         match req.Method, Http.segments req.Path with
         | "PUT", [ "api"; "credentials"; name ] ->
-            match Json.tryParse req.Body |> Option.bind (Json.field "value") with
-            | Some(JStr value) when value <> "" && validName name ->
-                cipher.Seal (sealedAs name) value (function
-                    | Ok sealedText -> remember store name sealedText; reply (Http.json 200 (JObj [ "saved", JStr name ]))
+            let body = Json.tryParse req.Body
+            match body |> Option.bind (Json.field "value"), body |> Option.bind (Json.field "origin") with
+            | Some(JStr value), Some(JStr origin) when value <> "" && validName name && validOrigin origin ->
+                cipher.Seal (sealedAs origin name) value (function
+                    | Ok sealedText -> store.Put (originKey name) origin; remember store name sealedText; reply (Http.json 200 (JObj [ "saved", JStr name ]))
                     | Error _ -> reply (Http.json 503 (JObj [ "error", JStr "this host has no key to seal a credential with" ])))
-            | _ -> reply (Http.json 400 (JObj [ "error", JStr "a name of letters, digits, - _ . and a body { \"value\": \"...\" } that is not empty" ]))
+            | _ -> reply (Http.json 400 (JObj [ "error", JStr "a name of letters, digits, - _ . and a body { \"value\": \"...\", \"origin\": \"https://host\" } that is not empty" ]))
         | _ -> serveWith processes host worker nowMs store send req reply

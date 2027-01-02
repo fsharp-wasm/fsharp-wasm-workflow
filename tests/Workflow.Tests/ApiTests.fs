@@ -77,7 +77,7 @@ let credentials =
             let nobody : FSharp.Wasm.Secrets.Cipher = { Seal = (fun _ _ answer -> answer (Error "no key")); Open = (fun _ _ answer -> answer (Error "no key")) }
             let put (c: FSharp.Wasm.Secrets.Cipher) (name: string) : Response =
                 let mutable answer = None
-                Api.serveSealed c [] Host.none 1 (fun () -> 1000L) store (fun _ _ -> ()) { Method = "PUT"; Path = "/api/credentials/" + name; Query = []; Headers = []; Body = "{\"value\":\"s3cret\"}" } (fun r -> answer <- Some r)
+                Api.serveSealed c [] Host.none 1 (fun () -> 1000L) store (fun _ _ -> ()) { Method = "PUT"; Path = "/api/credentials/" + name; Query = []; Headers = []; Body = "{\"value\":\"s3cret\",\"origin\":\"https://crm.example\"}" } (fun r -> answer <- Some r)
                 answer.Value
             Expect.equal (put nobody "crm").Status 503 "a host without a key refuses"
             Expect.equal (store.Get "secret/crm") None "and keeps nothing"
@@ -87,10 +87,20 @@ let credentials =
             let stored = store.Get "secret/crm" |> Option.get
             Expect.isFalse (stored.Contains "s3cret") "the store has the sealed text"
             let mutable plain = None
-            FSharp.Wasm.Secrets.Secrets.withSecret cipher (Api.sealedAs "crm") (Some stored) id (fun r -> plain <- Some r)
+            FSharp.Wasm.Secrets.Secrets.withSecret cipher (Api.sealedAs "https://crm.example" "crm") (Some stored) id (fun r -> plain <- Some r)
             Expect.equal plain (Some(Ok "s3cret")) "it opens under its name"
-            FSharp.Wasm.Secrets.Secrets.withSecret cipher (Api.sealedAs "other") (Some stored) id (fun r -> plain <- Some r)
+            FSharp.Wasm.Secrets.Secrets.withSecret cipher (Api.sealedAs "https://crm.example" "other") (Some stored) id (fun r -> plain <- Some r)
             Expect.equal plain (Some(Error "the secret does not open")) "and not under another"
+            FSharp.Wasm.Secrets.Secrets.withSecret cipher (Api.sealedAs "https://evil.example" "crm") (Some stored) id (fun r -> plain <- Some r)
+            Expect.equal plain (Some(Error "the secret does not open")) "and not for another address: the host fills the header for that origin only"
+            Expect.equal (store.Get(Api.originKey "crm")) (Some "https://crm.example") "the address it is for is kept beside it"
+            let put' (body: string) : Response =
+                let mutable answer = None
+                Api.serveSealed cipher [] Host.none 1 (fun () -> 1000L) store (fun _ _ -> ()) { Method = "PUT"; Path = "/api/credentials/x"; Query = []; Headers = []; Body = body } (fun r -> answer <- Some r)
+                answer.Value
+            Expect.equal (put' "{\"value\":\"v\"}").Status 400 "a credential with no address it is for is refused"
+            Expect.equal (put' "{\"value\":\"v\",\"origin\":\"http://crm.example\"}").Status 400 "and one for http"
+            Expect.equal (put' "{\"value\":\"v\",\"origin\":\"https://crm.example/orders\"}").Status 400 "and one with a path: an origin only"
         testCase "a credential is saved under a name, the names are listed, and the value is in no answer and no key but its own" <| fun () ->
             let kv = ref (Map.empty: Map<string, string>)
             let store : Store = { Get = (fun k -> Map.tryFind k kv.Value); Put = (fun k v -> kv.Value <- Map.add k v kv.Value); Delete = (fun k -> kv.Value <- Map.remove k kv.Value) }

@@ -89,8 +89,8 @@ let private askForCredentials (address: string) : unit =
                 | Ok _ -> Error "that is not a list of names"
                 | Error fault -> Error(faultText fault))))
 
-let private saveCredential (address: string) (name: string) (value: string) : unit =
-    FSharp.Wasm.Api.Client.call (clientAt address) Workflow.Server.Contract.saveCredential name (FSharp.Wasm.Data.JObj [ "value", FSharp.Wasm.Data.JStr value ]) (fun answer ->
+let private saveCredential (address: string) (name: string) (origin: string) (value: string) : unit =
+    FSharp.Wasm.Api.Client.call (clientAt address) Workflow.Server.Contract.saveCredential name (FSharp.Wasm.Data.JObj [ "value", FSharp.Wasm.Data.JStr value; "origin", FSharp.Wasm.Data.JStr origin ]) (fun answer ->
         back.Send(CredentialChanged(match answer with Ok _ -> Ok name | Error fault -> Error(faultText fault))))
 
 let private removeCredential (address: string) (name: string) : unit =
@@ -151,6 +151,7 @@ type Page() =
             | 14 -> s.Id = "service/cred-name"
             | 15 -> s.Id = "service/cred-value"
             | 16 -> s.Id = "service/cred-save"
+            | 17 -> s.Id = "service/cred-origin"
             | _ -> s.Id = "inspector/delete"
         let found = nodes |> Array.filter (fun n -> wanted n.Info && n.Visible)
         if n < 0 || n >= found.Length then None else Some found.[n].Bounds

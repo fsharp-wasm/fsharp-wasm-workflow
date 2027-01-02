@@ -523,6 +523,7 @@ module View =
             @ [ Label.view ui Label.Caption "Credentials (names only)", 16.0f
                 paragraph ui 12.0f th.TextMuted width ("At the service: " + (if m.CredNames.IsEmpty then "none yet" else String.concat ", " m.CredNames))
                 field ui "Name" (TextField.viewNamed ui "service/cred-name" "Name of the credential" (fun t -> ui.Send(SetCredName t)) { Value = m.CredName; Placeholder = "crm"; Width = Properties.Width })
+                field ui "Address it is for" (TextField.viewNamed ui "service/cred-origin" "The address the credential may be sent to" (fun t -> ui.Send(SetCredOrigin t)) { Value = m.CredOrigin; Placeholder = "https://api.example.com"; Width = Properties.Width })
                 field ui "Value" (TextField.viewSecret ui "service/cred-value" "Value of the credential" m.CredShown m.CredValue.Text m.CredValue.Caret (m.Focus = Some "service/cred-value") Properties.Width (fun () -> ui.Send(Gui(UiMsg.Focus "service/cred-value"))) (fun () -> ui.Send RevealCredValue))
                 button ui "service/cred-save" "Save credential" Button.Secondary width true SaveCredential, th.ControlHeight
                 button ui "service/cred-remove" "Remove credential" Button.Secondary width true RemoveCredential, th.ControlHeight

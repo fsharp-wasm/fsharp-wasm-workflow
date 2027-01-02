@@ -1,7 +1,7 @@
 /// The module that becomes WorkflowServer.wasm.  The state is read from the host's store for every request and written back, so that an instance on a platform without memory between requests (Vercel, Netlify) is the same
 /// service as one that stays.  A step that has to ask the world is sent by the host (`Host.send`) and the run goes on when the answer comes (`resume`): the webhook is answered when nothing waits any more.
 ///
-/// A credential is kept SEALED under the key `secret/<name>` of the host's store (fsharp-wasm-core#57: the host's cipher, a key in its platform secret); it is opened by `send` for one request and sent as a bearer token.
+/// A credential is kept SEALED under the key `secret/<name>` of the host's store (fsharp-wasm-core#57: the host's cipher, a key in its platform secret); it is sent as a bearer token by the HOST (`Host.sendWith`), to the address it was saved for, and the module never opens it.
 /// Every route but /healthz asks for a token (`Guard`); `tick` is the host's own call and asks for nothing.
 module WorkflowServer
 
@@ -35,15 +35,17 @@ let private send : Api.Sender =
     fun outgoing deliver ->
         match outgoing with
         | Api.Web call ->
-            let leave (headers: (string * string) list) : unit =
-                FSharp.Wasm.Server.Host.send call.Method call.Url headers call.Body (fun answer ->
-                    deliver (match answer with Ok(status, body) -> Answered(status, body) | Error why -> Unreachable why))
-            if call.Credential = "" then leave []
+            let answered (answer: Result<int * string, string>) : unit =
+                deliver (match answer with Ok(status, body) -> Answered(status, body) | Error why -> Unreachable why)
+            if call.Credential = "" then FSharp.Wasm.Server.Host.send call.Method call.Url [] call.Body answered
             else
-                // opened for this one request; a failure says which credential, never anything of the value
-                FSharp.Wasm.Secrets.Secrets.withSecret cipher (Api.sealedAs call.Credential) (store.Get("secret/" + call.Credential)) id (function
-                    | Ok plain -> leave [ "authorization", "Bearer " + plain ]
-                    | Error _ -> deliver (Unreachable("the credential " + call.Credential + " could not be opened")))
+                // the host fills the header: it opens the sealed value for this one request, to the origin the credential was saved for and to no other; the module passes the name and the sealed text on and never holds the value
+                match store.Get("secret/" + call.Credential), store.Get(Api.originKey call.Credential) with
+                | Some sealedText, Some origin ->
+                    FSharp.Wasm.Server.Host.sendWith
+                        [ { Header = "authorization"; Prefix = "Bearer "; Name = Api.sealedAs origin call.Credential; Sealed = sealedText } ]
+                        call.Method call.Url [] call.Body answered
+                | _ -> deliver (Unreachable("the credential " + call.Credential + " has no address it is for: save it again"))
         // the adapters for a mail, a message and a query are the host's: this host has none yet, and says so (the step is tried again and then kept in the dead letters)
         | Api.Named(service, _) -> deliver (Unreachable("no adapter for " + service + " on this host"))
 
